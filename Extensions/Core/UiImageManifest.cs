@@ -9,29 +9,35 @@ public sealed class UiImageManifest
     public string Version { get; set; }
     public List<UiSpriteRule> Sprites { get; set; } = new();
     public List<UiSpineRule> Spine { get; set; } = new();
+    public List<UiTutorialRule> Tutorials { get; set; } = new();
     public bool HasSameRules(UiImageManifest other) => other != null &&
         Sprites.SequenceEqual(other.Sprites) && Spine.Count == other.Spine.Count &&
-        Spine.Zip(other.Spine).All(pair => pair.First.SameAs(pair.Second));
+        Spine.Zip(other.Spine).All(pair => pair.First.SameAs(pair.Second)) &&
+        Tutorials.Count == other.Tutorials.Count && Tutorials.Zip(other.Tutorials).All(pair => pair.First.SameAs(pair.Second));
     public static UiImageManifest Read(string directory)
     {
         var manifest = JsonSerializer.Deserialize<UiImageManifest>(File.ReadAllText(Path.Combine(directory, "manifest.json")),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidDataException("Missing image manifest.");
-        if (manifest.SchemaVersion != 1 || string.IsNullOrWhiteSpace(manifest.Version) || manifest.Sprites.Count + manifest.Spine.Count > 512)
+        if (manifest.SchemaVersion != 1 || string.IsNullOrWhiteSpace(manifest.Version) ||
+            manifest.Sprites == null || manifest.Spine == null || manifest.Tutorials == null ||
+            manifest.Sprites.Count + manifest.Spine.Count > 512 || manifest.Tutorials.Count > 256)
             throw new InvalidDataException("Unsupported image manifest.");
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var rule in manifest.Sprites)
         {
+            if (rule == null) throw new InvalidDataException("Invalid sprite rule.");
             ValidateAsset(directory, rule.File, rule.Sha256, rule.Width, rule.Height);
             ValidateHash(rule.SourceRgbaSha256);
             if (string.IsNullOrEmpty(rule.Sprite) || !keys.Add("sprite:" + rule.Sprite)) throw new InvalidDataException("Duplicate/empty sprite rule.");
         }
         foreach (var rule in manifest.Spine)
         {
-            if (string.IsNullOrEmpty(rule.Asset) || string.IsNullOrEmpty(rule.Texture) || !keys.Add("spine:" + rule.Asset) || rule.Regions.Count == 0)
+            if (string.IsNullOrEmpty(rule?.Asset) || string.IsNullOrEmpty(rule.Texture) || !keys.Add("spine:" + rule.Asset) || rule.Regions == null || rule.Regions.Count == 0)
                 throw new InvalidDataException("Duplicate/empty Spine rule.");
             var regions = new HashSet<string>(StringComparer.Ordinal);
             foreach (var region in rule.Regions)
             {
+                if (region == null) throw new InvalidDataException("Invalid Spine region.");
                 ValidateAsset(directory, region.File, region.Sha256, region.Width, region.Height);
                 ValidateHash(region.SourceRgbaSha256);
                 if (!regions.Add(region.Name) || string.IsNullOrEmpty(region.Name) || region.Degrees is not (0 or 90) ||
@@ -39,6 +45,12 @@ public sealed class UiImageManifest
                     region.OffsetX + region.Width > region.OriginalWidth || region.OffsetY + region.Height > region.OriginalHeight)
                     throw new InvalidDataException("Invalid Spine region geometry.");
             }
+        }
+        foreach (var rule in manifest.Tutorials)
+        {
+            if (rule == null || !keys.Add("sprite:" + rule.Sprite)) throw new InvalidDataException("Duplicate or empty tutorial rule.");
+            ValidateHash(rule.SourceRgbaSha256);
+            rule.Validate();
         }
         return manifest;
     }

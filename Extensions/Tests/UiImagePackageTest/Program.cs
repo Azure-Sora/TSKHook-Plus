@@ -1,7 +1,7 @@
 using System.Text.Json;
 using TSKHook;
 
-if (args.Length != 1) throw new ArgumentException("Pass translations/images/ui_images from the translation repository.");
+if (args.Length is < 1 or > 2) throw new ArgumentException("Pass translations/images/ui_images and optionally a local directory of source tutorial sprites.");
 var root = Path.GetFullPath(args[0]);
 var manifest = UiImageManifest.Read(root);
 var checks = 0;
@@ -20,8 +20,47 @@ foreach (var name in cards)
 var campaign = manifest.Spine.SingleOrDefault(x=>x.Asset=="btn_campaign_SkeletonData");
 if (campaign != null)
  Check(campaign.Regions.Select(x=>x.Name).ToHashSet().SetEquals(new[]{"cmp_ribbon","cmp_ribbon_B"}),"Missing campaign ribbon variant");
-Check(manifest.Sprites.Count(x=>x.Sprite.StartsWith("btn_exchange_"))==7,"Expected seven permanent exchange tabs");
-Check(manifest.Sprites.Count(x=>x.Sprite.StartsWith("m_gacha_"))==4,"Expected four permanent gacha tabs");
+var byName = manifest.Sprites.ToDictionary(x => x.Sprite, StringComparer.Ordinal);
+var permanent = new[] { "btn_exchange_event_0001", "btn_exchange_gacha_0005",
+    "btn_exchange_shop_2004", "btn_exchange_shop_2005", "btn_exchange_shop_2006",
+    "btn_exchange_shop_2008", "btn_exchange_shop_2009",
+    "m_gacha_0002", "m_gacha_0003", "m_gacha_0005", "m_gacha_0059" };
+void CheckTab(string name)
+{
+    Check(byName.TryGetValue(name,out var rule) && rule.Width==240 && rule.Height==90,
+        "Missing or mis-sized list tab: " + name);
+}
+foreach (var name in permanent) CheckTab(name);
+if (manifest.Version is "2026.12.23.5" or "2026.12.23.6")
+{
+    foreach (var name in new[] { "btn_exchange_shop_2007", "btn_exchange_shop_2010", "btn_exchange_shop_2011",
+        "btn_exchange_gacha_0018", "btn_exchange_gacha_0019", "btn_exchange_gacha_0020",
+        "btn_common_exchange_gacha_0021", "btn_common_exchange_gacha_0027" }) CheckTab(name);
+    // This revision previously showed the knight title over the Sister icon.
+    Check(byName["btn_exchange_shop_2007"].SourceRgbaSha256=="d18d4cdd18cd3ab0b66efa884b58e7c8c68cf31babd429ef2397dbc7021aea87" &&
+        byName["btn_exchange_shop_2007"].Sha256=="b84f203998b1e262f4e7a846b825b10fbbbcbb105efed514a5eebdbecbb5eac4",
+        "Star Knight art and title must be paired on 2007");
+    Check(byName["btn_exchange_shop_2009"].SourceRgbaSha256=="9430f2d55eb513f11d3d8cccccebed4ff64216ebe23bd89e61d6b16ecd504d85" &&
+        byName["btn_exchange_shop_2009"].Sha256=="60caa77e11dc6fc83de854bfc737ca6ce02b19f59b37a3fe3effa151add897a2",
+        "Sister art and title must be paired on 2009");
+    Check(campaign != null && byName.ContainsKey("icon_recommendation"), "Missing campaign or recommendation badge");
+}
+if (manifest.Version == "2026.12.23.6")
+{
+    Check(manifest.Tutorials.Count >= 129, "Cached tutorial pages are missing");
+    Check(manifest.Tutorials.Any(x=>x.Sprite=="026_02" && x.Summary.Contains("DMM")), "Special mission purchase condition missing");
+}
+if (args.Length == 2)
+{
+    foreach (var rule in manifest.Tutorials)
+    {
+        var path = Path.Combine(args[1],rule.Sprite+".png");
+        var source = PngPixels.Decode(File.ReadAllBytes(path),1024,1024);
+        Check(rule.Matches(source),"Local tutorial does not match: "+rule.Sprite);
+    }
+}
+Check(byName.Keys.Where(n => n.StartsWith("m_gacha_") || n.StartsWith("m_common_gacha_")).All(permanent.Contains),
+    "Rotating gacha posters use captions only");
 Check(!manifest.Sprites.Any(x=>x.Sprite.StartsWith("m_event_") || x.Sprite.StartsWith("equip_") || x.Sprite.StartsWith("m_gacha_034")),"Limited banners or product art must be excluded");
 Reject(()=>UiImageManifest.AssetPath(root,"../outside.png"),"Traversal accepted");
 Reject(()=>UiImageManifest.AssetPath(root,Path.GetFullPath("outside.png")),"Absolute path accepted");
@@ -39,6 +78,27 @@ try {
  Check(!manifest.HasSameRules(equivalent),"Changed image checksum must invalidate covers");
  equivalent=UiImageManifest.Read(temporary);equivalent.Spine[0].Regions[0].OffsetX++;
  Check(!manifest.HasSameRules(equivalent),"Changed Spine geometry must invalidate covers");
+ var pixels = new RgbaPixels(1024,1024,new byte[1024*1024*4]);
+ pixels.Bytes[450*4096+880+3]=255;
+ var guide=new UiTutorialRule { Sprite="999_01",Title="教程",Summary="测试翻页",
+     SourceRgbaSha256=pixels.Region(new(16,232,992,560,0)).CanonicalHash(),
+     Labels=new() { new(180,300,240,100,"第一行\n第二行") } };
+ Check(guide.Matches(pixels) && guide.Matches(pixels.Copy(true)),"Readback origin varies by GPU backend");
+ pixels.Bytes[450*4096+880]=12;
+ Check(!guide.Matches(pixels) && !guide.Matches(new(1,1,new byte[4])),"Different artwork accepted");
+ manifest.Tutorials.Add(guide); Write(); equivalent=UiImageManifest.Read(temporary);
+ Check(equivalent.HasSameRules(manifest),"Tutorial labels lost when reading");
+ guide.Summary="更改说明"; Check(!equivalent.HasSameRules(manifest),"Caption changes must invalidate panels");
+ manifest.Tutorials.Add(guide);Write();Reject(()=>UiImageManifest.Read(temporary),"Duplicate tutorial accepted"); manifest.Tutorials.RemoveAt(manifest.Tutorials.Count-1);
+ guide.Title="<b>标题"; Write();Reject(()=>UiImageManifest.Read(temporary),"Markup accepted"); guide.Title="教程";
+ guide.Sprite="999_ab"; Write();Reject(()=>UiImageManifest.Read(temporary),"Unknown naming scheme accepted"); guide.Sprite="999_01";
+ foreach (var bad in new [] {new UiTutorialLabel(220,336,200,44,"重叠"),new(int.MaxValue,600,99,17,"越界"),
+    new(350,780,80,87,"遮挡关闭"),new(300,450,150,37,"未知样式","custom"),new(310,470,170,20,"第一行\n\n第三行")})
+ {
+     guide.Labels.Add(bad); Write(); Reject(()=>UiImageManifest.Read(temporary),"Unsafe placement accepted: "+bad);
+     guide.Labels.RemoveAt(1);
+ }
+ manifest.Tutorials.RemoveAt(manifest.Tutorials.Count-1);
  manifest.Sprites[0].Width++; Write(); Reject(()=>UiImageManifest.Read(temporary),"Dimension mismatch accepted"); manifest.Sprites[0].Width--;
  manifest.Sprites.Add(manifest.Sprites[0]);Write();Reject(()=>UiImageManifest.Read(temporary),"Duplicate rule accepted");manifest.Sprites.RemoveAt(manifest.Sprites.Count-1);
  manifest.Spine[0].Regions[0].Degrees=45;Write();Reject(()=>UiImageManifest.Read(temporary),"Unsupported Spine rotation accepted");manifest.Spine[0].Regions[0].Degrees=0;
@@ -46,4 +106,4 @@ try {
  var imagePath=Path.Combine(temporary,manifest.Sprites[0].File);var bytes=File.ReadAllBytes(imagePath);bytes[^1]^=1;File.WriteAllBytes(imagePath,bytes);
  Reject(()=>UiImageManifest.Read(temporary),"Tampered image accepted");
 } finally { Directory.Delete(temporary,true); }
-Console.WriteLine($"UI image package passed: {checks} checks, {manifest.Sprites.Count} sprites, {manifest.Spine.Count} Spine cards, {manifest.Spine.Sum(x=>x.Regions.Count)} guarded title regions.");
+Console.WriteLine($"UI image package passed: {checks} checks, {manifest.Sprites.Count} sprites, {manifest.Spine.Count} Spine cards, {manifest.Spine.Sum(x=>x.Regions.Count)} guarded title regions, {manifest.Tutorials.Count} tutorial pages.");
