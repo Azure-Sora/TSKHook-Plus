@@ -24,6 +24,9 @@ internal static class UiMenuPreload
         new(Kind.Buttons, "Assets/Prefabs/Presenter/Home.prefab", "btn_information",true),
         new(Kind.Sprite, "Assets/AssetBundles/Home/Footer/gacha/free_gacha.png", "free_gacha",true),
         new(Kind.Cards, "Assets/Prefabs/View/Quest/QuestTopView.prefab", "btn_quest_main_SkeletonData"),
+        // Header and Mission use separate atlases with an identically named
+        // pass button. Verify both originals instead of trusting that name.
+        new(Kind.Buttons, "Assets/Prefabs/View/Mission/MissionTopView.prefab", "btn_season_pass"),
         new(Kind.Cards, "Assets/Prefabs/View/Story/StoryTop.prefab", "btn_mainstory_SkeletonData"),
         new(Kind.Shop, "Assets/Prefabs/View/Shop/ShopTopView.prefab", "btn_purchase_SkeletonData"),
         // The misspelling is part of the game's asset address.

@@ -228,6 +228,26 @@ internal static class PreloadTests
             "prepare a virtualized shop row without instantiating or modifying it");
         UiMenuPreload.Stop();
         Check(templateLease.Releases==1 && !UiMenuPreload.Holding,"release shop template through parent handle");
+        var missionManifest=new UiImageManifest {Version="mission"};
+        missionManifest.Sprites.Add(new() {Sprite="btn_season_pass",SourceRgbaSha256=hash,File="title.png",Width=2,Height=2});
+        var mission=new GameObject {activeInHierarchy=false};
+        var pass=makeSprite(); pass.name="btn_season_pass";
+        var passTemplate=mission.AddComponent<Image>(); passTemplate.sprite=pass;
+        var missionLease=new AsyncOperationHandle<GameObject> {Result=mission};
+        Addressables.Loads.Clear();
+        Addressables.Check=path=>new() {Result=path.EndsWith("/MissionTopView.prefab") ? 0 : 1024};
+        Addressables.Open=_=>missionLease;
+        UiImageTranslationService.Install(package with {Manifest=missionManifest});
+        UiImageTranslationService.Update();
+        created=Sprite.Created;
+        for (var i=0;i<120 && Sprite.Created==created;i++) { Step(); await Task.Delay(1); }
+        var livePass=new Image {sprite=pass};
+        UiImageTranslationService.Notify(livePass);
+        Check(Addressables.Loads.Single().EndsWith("/MissionTopView.prefab") &&
+            !mission.activeSelf && !passTemplate.HasOverride && livePass.HasOverride,
+            "prepare the Mission variant of the pass icon without touching the template");
+        UiMenuPreload.Stop();
+        Check(missionLease.Releases==1,"release mission template once");
         UiImageTranslationService.Shutdown();
         return checks;
     }
