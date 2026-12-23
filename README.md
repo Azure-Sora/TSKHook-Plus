@@ -16,7 +16,9 @@
 
 ## UI 汉化与更新
 
-**本分支为 1.8.0**，配套工作台 0.6.0。安装 DLL 后重启游戏一次。常用按钮从标题页开始在空闲帧预载，首次遇到的陌生素材需要校验，期间保留原图。按 **F1 → Translation** 可分别关闭图片、预载或横幅说明。简繁转换作用于文字，图片沿用资源包字形。详见 [1.8.0 使用与验证说明](Extensions/docs/ui-refresh-1.8.0.md)。
+**[下载插件 1.8.0](https://github.com/Azure-Sora/TSKHook-Plus/releases/tag/v1.8.0)** · [配套文字包](https://github.com/Azure-Sora/TSKHook-UITranslations/releases/tag/translations-2026.12.23.1) · [图片包](https://github.com/Azure-Sora/TSKHook-UITranslations/releases/tag/images-2026.12.23.14) · [可选工作台 0.6.0](https://github.com/Azure-Sora/TSKHook-UITranslations/releases/tag/workbench-v0.6.0)
+
+请先升级插件，再更新资源。两个新资源包均要求插件 1.8.0 或更高版本。关闭游戏替换 DLL 后重新启动，使用公共自动更新的玩家无需安装工作台。常用按钮从标题页开始在空闲帧预载，首次遇到的陌生素材需要校验，期间保留原图。按 **F1 → Translation** 可分别关闭图片、预载或横幅说明。简繁转换作用于文字，图片沿用资源包字形。详见 [1.8.0 使用与验证说明](Extensions/docs/ui-refresh-1.8.0.md)。
 
 **本地资源** 在 **F1 → Updates** 启用“本地预览模式”。工作台“预览与发布”可独立安装文字、图片和剧情人名，或用“本地修词…”修改自己屏幕上的用词。游戏约每两秒检查变动，**F10** 可立即请求重载。实时更新适用于已跟踪的组件，缓存了旧数据的页面需重新打开。损坏的热更新保留上一份可用译文。
 
