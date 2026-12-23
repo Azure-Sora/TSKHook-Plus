@@ -19,7 +19,8 @@ internal static class StaticUiRuntimeTests
             ["static-ui:menu"] = new(UiJsonTranslator.Sha256(menu), "菜单", true),
             ["static-ui:recovery"] = new(UiJsonTranslator.Sha256("スタミナが {0} 回復します。必要数: {1} 個"),
                 "恢复 {0} 点体力。需要: {1} 个", true, "スタミナが {0} 回復します。必要数: {1} 個"),
-            ["static-ui:date"] = new(UiJsonTranslator.Sha256("{0}まで"), "截至{0}", true, "{0}まで")
+            ["static-ui:date"] = new(UiJsonTranslator.Sha256("{0}まで"), "截至{0}", true, "{0}まで"),
+            ["static-ui:range"] = new(UiJsonTranslator.Sha256("{0}～{1}まで"), "{0}至{1}", true, "{0}～{1}まで")
         });
         Check(UiRenderedTextTranslator.TryTranslate(menu, index, out var output) && output == "菜单", "static UI exact rendered lookup");
         Check(!UiRenderedTextTranslator.TryTranslate("属性", new UiTranslationIndex(new Dictionary<string, UiRuntimeTranslation>
@@ -32,6 +33,8 @@ internal static class StaticUiRuntimeTests
             output == "恢复 240 点体力。需要: 80 个", "UI template preserves current numeric quantities rather than captured values");
         Check(UiRenderedTextTranslator.TryTranslate("2026/11/01 23:59まで", index, out output) && output == "截至2026/11/01 23:59",
             "date template preserves complete date and time");
+        Check(UiRenderedTextTranslator.TryTranslate("2026/12/21～2027/01/31  23:59まで", index, out output) &&
+            output == "2026/12/21至2027/01/31  23:59", "event ranges must not use the single deadline template");
         Check(!UiRenderedTextTranslator.TryTranslate("プレイヤー名まで", index, out _), "numeric template cannot capture user names or free text");
         Check(!UiRenderedTextTranslator.TryTranslate("スタミナが <b>120</b> 回復します。必要数: 40 個", index, out _),
             "numeric template cannot capture rich text");

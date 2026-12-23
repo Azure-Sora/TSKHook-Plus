@@ -114,6 +114,19 @@ public sealed class UiTranslationIndex
             return true;
         }
 
+        // Packages compiled before variant migration can still disambiguate by parent key
+        // and full source hash, even when other contexts use a different translation.
+        const string suffix = ":source_hash=";
+        var offset = key.Length - suffix.Length - sourceHash.Length;
+        if (offset > 0 && key.AsSpan(offset).StartsWith(suffix, StringComparison.Ordinal) &&
+            key.EndsWith(sourceHash, StringComparison.Ordinal) &&
+            exact.TryGetValue(key[..offset], out var legacy) && !legacy.RenderedOnly &&
+            legacy.SourceHash == sourceHash && !string.IsNullOrWhiteSpace(legacy.Translation))
+        {
+            translation = legacy.Translation;
+            return true;
+        }
+
         if (!TryGetUniqueBySourceHash(sourceHash, out translation))
         {
             return false;

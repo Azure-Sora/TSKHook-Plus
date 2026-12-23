@@ -32,7 +32,9 @@ public sealed class UiTextFormatPattern
             builder.Append(Regex.Escape(source.Substring(offset, token.Index - offset)));
             var name = "p" + token.Groups[1].Value;
             // Numeric/date/time tokens only, with bounded length. No user text, tags or code.
-            builder.Append(seen.Add(name) ? "(?<" + name + ">[0-9０-９][0-9０-９/.:：～~+＋,， −-]{0,63})" : "\\k<" + name + ">");
+            // A range separator belongs to the literal template. A single end date must
+            // not swallow both endpoints of an event period.
+            builder.Append(seen.Add(name) ? "(?<" + name + ">[0-9０-９][0-9０-９/.:：+＋,， −-]{0,63})" : "\\k<" + name + ">");
             offset = token.Index + token.Length;
         }
         builder.Append(Regex.Escape(source.Substring(offset))).Append("\\z");

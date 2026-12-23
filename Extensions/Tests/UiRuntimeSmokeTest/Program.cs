@@ -119,6 +119,12 @@ Assert(UiTextKeyBuilder.TryUpgradeEnemyDataKey("SubdueEventTop", enemyPath, "ル
 
 var variantCases = new[]
 {
+    (Api: "StoryUnitList", Path: "$.result.unit_list[].scenario_list[].scenario_name", Context: Context(("unit_id", "101")), Sources: new[] { "序章", "再会" }),
+    (Api: "StoryEventList", Path: "$.result.event_list[].scenario_list[].unlock_condition_text", Context: Context(("quest_id", "101")), Sources: new[] { "第1話", "第2話" }),
+    (Api: "StoryMainList", Path: "$.result.part_list[].chapter_list[].scenario_list[].scenario_no", Context: Context(("reward_id", "2")), Sources: new[] { "第1話", "第2話" }),
+    (Api: "SpecialMissionList", Path: "$.result.mission_tab_list[].tab_name", Context: Context(("mission_group_id", "30")), Sources: new[] { "1日目", "2日目" }),
+    (Api: "LoginBonusList", Path: "$.result.login_bonus_list[].bonus_name", Context: Context(("unit_id", "-1")), Sources: new[] { "春", "冬" }),
+    (Api: "ShopList", Path: "$.result.shop_list[].banner_text", Context: Context(("shop_id", "1002")), Sources: new[] { "あと7時間", "あと2時間" }),
     (Api: "BossRushEventTop", Path: "$.result.stage_data[].tab_name", Context: Context(("event_id", "6016"), ("quest_id", "600016")), Sources: new[] { "チャレンジ", "ストーリー" }),
     (Api: "MainStageDetail", Path: "$.result.stage_name", Context: Context(("stage_id", "10000199")), Sources: new[] { "第65任務 一括解放ステージ", "第66任務 一括解放ステージ" }),
     (Api: "SubdueEventTop", Path: "$.result.effect_sister_unit_list[].unit_name", Context: Context(("unit_id", "1001001")), Sources: new[] { "流星の姫君", "シスター" }),
@@ -129,6 +135,13 @@ foreach (var variant in variantCases)
     var firstKey = Key(variant.Api, variant.Path, variant.Sources[0], variant.Context);
     Assert(firstKey != Key(variant.Api, variant.Path, variant.Sources[1], variant.Context), "captured variant has distinct exact key: " + variant.Api, failures);
     var legacy = firstKey[..firstKey.LastIndexOf(":source_hash=", StringComparison.Ordinal)];
+    var hash = UiJsonTranslator.Sha256(variant.Sources[0]);
+    var previous = new UiTranslationIndex(new Dictionary<string,UiRuntimeTranslation>
+    {
+        [legacy] = new(hash,"旧译文"), ["unrelated"] = new(hash,"其他译文")
+    });
+    Assert(previous.TryGet(firstKey,hash,out var oldValue,out var fallback) && oldValue == "旧译文" && !fallback,
+        "legacy parent and full source identity beat ambiguous fallback: " + variant.Api, failures);
     Assert(UiTextKeyBuilder.TryUpgradeCapturedKey(variant.Api, variant.Path, variant.Sources[0], UiJsonTranslator.Sha256(variant.Sources[0]),
         variant.Context, legacy, out var descriptor) && descriptor.Key == firstKey, "legacy variant migration matches runtime: " + variant.Api, failures);
 }

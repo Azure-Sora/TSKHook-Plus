@@ -26,7 +26,15 @@ public static class UiTextKeyBuilder
     private static bool UsesSourceVariantIdentity(string apiName, string path, IReadOnlyDictionary<string, string> context)
     {
         var field = path[(path.LastIndexOf('.') + 1)..];
-        return (context.ContainsKey("unit_id") && !path.Contains("enemy_list", StringComparison.OrdinalIgnoreCase) &&
+        // Several episodes share their parent unit/event and reward identifiers.
+        // The same holds for rotating banners, login bonuses and daily mission tabs.
+        return (apiName is "StoryUnitList" or "StoryMainList" or "StoryEventList" &&
+                path.Contains(".scenario_list[].", StringComparison.Ordinal) &&
+                field is "scenario_name" or "scenario_no" or "unlock_condition_text") ||
+            (apiName == "SpecialMissionList" && path.EndsWith(".mission_tab_list[].tab_name", StringComparison.Ordinal)) ||
+            (apiName == "LoginBonusList" && path.EndsWith(".login_bonus_list[].bonus_name", StringComparison.Ordinal)) ||
+            (apiName == "ShopList" && path.EndsWith(".shop_list[].banner_text", StringComparison.Ordinal)) ||
+            (context.ContainsKey("unit_id") && !path.Contains("enemy_list", StringComparison.OrdinalIgnoreCase) &&
                 field is "character_name" or "unit_name" or "character_name_kana" or "full_name") ||
             (path.Contains("sister_unit_list", StringComparison.OrdinalIgnoreCase) && path.Contains("skill", StringComparison.OrdinalIgnoreCase) && field == "skill_detail") ||
             (apiName == "BossRushEventTop" && path.Contains(".stage_data", StringComparison.OrdinalIgnoreCase) && field == "tab_name") ||
