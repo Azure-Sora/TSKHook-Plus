@@ -8,6 +8,12 @@ When upgrading from a two-DLL plugin release, close the game, replace `TSKHook.d
 Translation data and workbench releases live in Azure-Sora/TSKHook-UITranslations. ConfigurationManager and its keyboard-shortcut companion are installed from anosu/BepInEx.ConfigurationManager IL2CPP releases.
 
 
+## v1.8.0
+
+Staged from runtime source `d14ab3f`. Assembly version 1.8.0.0. SHA-256 `a6bb5baaeb619f437894f04907376ce703b65000b679e0d36d275499bb1077c9`.
+
+The plugin now prepares verified menu art from local resources, refreshes dictionary and image previews in the background, and supports private display edits. List titles can be refreshed in place when their sources are unambiguous. See the [Chinese guide and validation scope](../docs/ui-refresh-1.8.0.md).
+
 ## v1.7.2
 
 UI runtime optimizations and image compatibility fixes, independent image toggle, F1 configuration reload fallback when ConfigurationManager is absent, and startup-only automatic resource checks. Assembly version 1.7.2.0; SHA-256 2cd817fd48bcc94b75da59915625ff57762289f6d85e9d16fd0510bf13e805a3. See [release notes](../docs/release-1.7.2.md) for validation scope.
