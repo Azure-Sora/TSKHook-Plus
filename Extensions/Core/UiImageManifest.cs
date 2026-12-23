@@ -46,9 +46,13 @@ public sealed class UiImageManifest
                     throw new InvalidDataException("Invalid Spine region geometry.");
             }
         }
+        var pageKeys = new HashSet<(string Sprite,string Pixels)>();
         foreach (var rule in manifest.Tutorials)
         {
-            if (rule == null || !keys.Add("sprite:" + rule.Sprite)) throw new InvalidDataException("Duplicate or empty tutorial rule.");
+            // Distinct minigame folders each contain an 080_01.png, etc.
+            if (rule == null || keys.Contains("sprite:" + rule.Sprite) ||
+                !pageKeys.Add((rule.Sprite,rule.SourceRgbaSha256)))
+                throw new InvalidDataException("Duplicate or empty tutorial rule.");
             ValidateHash(rule.SourceRgbaSha256);
             rule.Validate();
         }

@@ -90,6 +90,16 @@ try {
  Check(equivalent.HasSameRules(manifest),"Tutorial labels lost when reading");
  guide.Summary="更改说明"; Check(!equivalent.HasSameRules(manifest),"Caption changes must invalidate panels");
  manifest.Tutorials.Add(guide);Write();Reject(()=>UiImageManifest.Read(temporary),"Duplicate tutorial accepted"); manifest.Tutorials.RemoveAt(manifest.Tutorials.Count-1);
+ var alternate = new UiTutorialRule { Sprite=guide.Sprite,Title="小游戏",Summary="另一组帮助页",
+     SourceRgbaSha256=pixels.Region(new(16,232,992,560,0)).CanonicalHash() };
+ manifest.Tutorials.Add(alternate); Write();
+ Check(UiImageManifest.Read(temporary).Tutorials.Count(x=>x.Sprite==guide.Sprite)==2,"Different same-name page rejected");
+ var validHashes=new[] {guide.SourceRgbaSha256,alternate.SourceRgbaSha256};
+ Check(UiTutorialRule.Identify(pixels,validHashes)==alternate.SourceRgbaSha256 &&
+     UiTutorialRule.Identify(pixels.Copy(true),validHashes)==alternate.SourceRgbaSha256,"Same-name page selection");
+ Check(UiTutorialRule.Identify(pixels,new[] {alternate.SourceRgbaSha256,
+     pixels.Region(new(16,232,992,560,0),true).CanonicalHash()})==null,"Ambiguous orientation accepted");
+ manifest.Tutorials.RemoveAt(manifest.Tutorials.Count-1);
  guide.Title="<b>标题"; Write();Reject(()=>UiImageManifest.Read(temporary),"Markup accepted"); guide.Title="教程";
  guide.PosterTop=700;Write();Reject(()=>UiImageManifest.Read(temporary),"Poster and callout mixture accepted");guide.PosterTop=0;
  guide.Sprite="999_ab"; Write();Reject(()=>UiImageManifest.Read(temporary),"Unknown naming scheme accepted"); guide.Sprite="999_01";

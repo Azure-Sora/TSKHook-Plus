@@ -14,9 +14,19 @@ public sealed class UiTutorialRule
 
     // Tight sprite meshes can omit a few almost-transparent pixels at the very edge.
     // Check the entire interior, including the printed title and diagram, on a worker.
-    public bool Matches(RgbaPixels image) => image is { Width: 1024, Height: 1024 } &&
-        (image.Region(Interior).CanonicalHash() == SourceRgbaSha256 ||
-         image.Region(Interior,true).CanonicalHash() == SourceRgbaSha256);
+    public bool Matches(RgbaPixels image) => Identify(image,new[] { SourceRgbaSha256 }) != null;
+
+    public static string Identify(RgbaPixels image, IReadOnlyCollection<string> hashes)
+    {
+        if (image is not { Width: 1024, Height: 1024 } || hashes.Count == 0) return null;
+        var front = image.Region(Interior).CanonicalHash();
+        var matches = hashes.Contains(front);
+        if (matches && hashes.Count == 1) return front;
+        var flipped = image.Region(Interior,true).CanonicalHash();
+        if (!hashes.Contains(flipped)) return matches ? front : null;
+        // If both orientations would select different captions, use neither.
+        return matches && flipped != front ? null : flipped;
+    }
 
     public bool SameAs(UiTutorialRule other) => other != null && Sprite == other.Sprite &&
         SourceRgbaSha256 == other.SourceRgbaSha256 && Title == other.Title &&
