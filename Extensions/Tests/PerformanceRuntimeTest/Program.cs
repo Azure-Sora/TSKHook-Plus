@@ -74,6 +74,44 @@ Check(published.Resolve("btn_exchange_gacha_123",shops,0) == null,"ambiguous sho
 Check(new[]{null,"","btn_exchange_event_","m_event_42x","m_gacha_１","m_event_12345678901","m_gacha_-2"}
     .All(n => UiBannerCatalog.Classify(n) == UiBannerKind.Unknown),"only short numeric sprite IDs are admitted");
 UiJsonTranslator.TryTranslate("HomeData",gachaPayload,banners,out _,out _,out _,publishBanners: _ => throw new Exception("Unrelated API replaced banner titles"));
+const string carouselPayload = """
+{"result":{"banner_list":[{"file_name":"m_event_0032"},{"file_name":"m_event_0032"},{"file_name":"m_gacha_0017"},
+                 {"file_name":"m_other_1111.png"},{"file_name":"../m_event_0012"},{"file_name":"m_event_２０４２"}]}}
+""";
+UiJsonTranslator.TryTranslate("HomeData",carouselPayload,banners,out _,out _,out _,publishBanners: result=>published=result);
+Check(published.Kind==UiBannerKind.Home && published.Sprites.SequenceEqual(new[]{"m_event_0032","m_gacha_0017"}) &&
+    published.Resolve("m_event_0032",banners,0)==null,"home names select known local banners without assuming a title");
+const string offers = """
+{"result":{"suggestion_product_list":[{"product_id":108,"illust_id":"05203","product_name":"限定ガチャ"},
+    {"product_id":109,"illust_id":"product_05303","product_name":"限定ガチャ"},
+    {"product_id":110,"illust_id":"../product_00000","product_name":"限定ガチャ"}]}}
+""";
+UiJsonTranslator.TryTranslate("ShopTop",offers,banners,out _,out _,out _,publishBanners: result=>published=result);
+Check(published.Kind==UiBannerKind.Product && published.Sprites.Count()==2 && published.Resolve("product_05203",banners,0)=="限定招募" &&
+    published.Resolve("product_05303",banners,0)=="限定招募" && published.Resolve("product_00108",banners,0)==null,
+    "shop suggestions use only exact illustration IDs");
+const string longOffer = "3.5周年前夜祭纪念Sister礼包【Xmas维纳斯】";
+var offerTitles = new UiTranslationIndex(new Dictionary<string,UiRuntimeTranslation>
+{
+    ["gift"] = new(UiJsonTranslator.Sha256("限定ガチャ"),longOffer)
+});
+Check(published.Resolve("product_05303",offerTitles,0)=="圣诞维纳斯·Sister礼包",
+    "compact variant on the recommendation shelf");
+Check(published.Resolve("product_05303",offerTitles,ChineseScript.Traditional)=="聖誕維納斯·Sister禮包",
+    "compact variant follows Chinese script");
+const string recruitTitles = """
+{"result":{"gacha_list":[{"banner_id":"m_gacha_9999","bg_id":"page_bg_0358","gacha_name":"限定ガチャ"},
+    {"bg_id":"page_common_bg_0021","gacha_name":"限定ガチャ"},{"bg_id":"../page_bg_0358","gacha_name":"限定ガチャ"}]}}
+""";
+UiJsonTranslator.TryTranslate("GachaList",recruitTitles,banners,out _,out _,out _,publishBanners: result=>published=result);
+Check(published.Sprites.Count()==3 && published.Resolve("page_common_bg_0021_logo",banners,0)=="限定招募" &&
+    published.Resolve("page_bg_0358_logo",banners,0)=="限定招募" && published.Resolve("page_bg_9999_logo",banners,0)==null,
+    "large title uses bg_id, never a number inferred from banner_id");
+Check(published.Resolve("page_bg_0358_logo",offerTitles,0)==longOffer,"don't shorten names away from the compact shelf");
+Check(UiBannerCatalog.IsTicketButton("btn_pickup_ticket_0036033") &&
+    !UiBannerCatalog.IsTicketButton("btn_pickup_ticket_00360/3") && !UiBannerCatalog.IsTicketButton("btn_pickup_ticket_0011") &&
+    !UiBannerCatalog.IsGachaFront("page_bg_0358_logo") && UiBannerCatalog.IsGachaFront("page_common_bg_0021_front") &&
+    !UiBannerCatalog.IsGachaFront("page_bg_０３５８_front"),"only exact numeric artwork keys");
 UiJsonTranslator.TryTranslate("GachaList","{}",banners,out _,out _,out _,publishBanners: result => published = result);
 Check(published.Resolve("m_gacha_0001",banners,0) == null,"new empty response drops preceding list");
 UiTranslationIndex Index(string value) => new(new Dictionary<string,UiRuntimeTranslation>

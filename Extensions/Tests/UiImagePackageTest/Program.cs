@@ -31,7 +31,9 @@ void CheckTab(string name)
         "Missing or mis-sized list tab: " + name);
 }
 foreach (var name in permanent) CheckTab(name);
-if (manifest.Version is "2026.12.23.5" or "2026.12.23.6" or "2026.12.23.7")
+var revision = manifest.Version.StartsWith("2026.12.23.",StringComparison.Ordinal) &&
+    int.TryParse(manifest.Version.Split('.').Last(),out var patch) ? patch : 0;
+if (revision >= 5)
 {
     foreach (var name in new[] { "btn_exchange_shop_2007", "btn_exchange_shop_2010", "btn_exchange_shop_2011",
         "btn_exchange_gacha_0018", "btn_exchange_gacha_0019", "btn_exchange_gacha_0020",
@@ -45,13 +47,21 @@ if (manifest.Version is "2026.12.23.5" or "2026.12.23.6" or "2026.12.23.7")
         "Sister art and title must be paired on 2009");
     Check(campaign != null && byName.ContainsKey("icon_recommendation"), "Missing campaign or recommendation badge");
 }
-if (manifest.Version is "2026.12.23.6" or "2026.12.23.7")
+if (revision >= 6)
 {
     Check(manifest.Tutorials.Count >= 129, "Cached tutorial pages are missing");
     Check(manifest.Tutorials.Any(x=>x.Sprite=="026_02" && x.Summary.Contains("DMM")), "Special mission purchase condition missing");
 }
-if (manifest.Version == "2026.12.23.7")
-    Check(manifest.BannerCaptions.Count >= 18, "Missing home/quest banner captions");
+if (revision >= 7)
+    Check(manifest.BannerCaptions.Count(x=>x.Placement==null) >= 18, "Missing home/quest banner captions");
+if (revision >= 10)
+{
+    Check(manifest.Sprites.Count(x=>UiBannerCatalog.IsGachaLogo(x.Sprite))>=9,"Missing pool titles");
+    Check(manifest.Sprites.Count(x=>UiBannerCatalog.IsTicketButton(x.Sprite))>=2 && byName.ContainsKey("item_0099001") &&
+        byName.ContainsKey("gacha_special_favor") && byName.ContainsKey("recommended_window"),"Missing common shop or ticket labels");
+}
+if (revision >= 11)
+    Check(manifest.BannerCaptions.Count(x=>x.Placement!=null)==6,"Missing recruit captions");
 if (args.Length >= 2)
 {
     foreach (var rule in manifest.Tutorials)
@@ -66,8 +76,11 @@ if (args.Length >= 3)
     foreach (var rule in manifest.BannerCaptions)
     {
         var path=Path.Combine(args[2],rule.Sprite+".png");
-        var image=PngPixels.Decode(File.ReadAllBytes(path),300,110);
-        Check(rule.Matches(image) && rule.Matches(image.Copy(true)), "Home banner digest mismatch: "+rule.Sprite);
+        var image=rule.Placement==null ? PngPixels.Decode(File.ReadAllBytes(path),300,110) :
+            PngPixels.Decode(File.ReadAllBytes(path),1920,1080);
+        Check(rule.Matches(image) && rule.Matches(image.Copy(true)), "Artwork digest mismatch: "+rule.Sprite);
+        if (rule.CacheRgbaSha256!=null)
+            Check(!(rule with {SourceRgbaSha256=rule.CacheRgbaSha256}).Matches(image),"Offline cache digest cannot substitute for game pixels");
     }
 }
 Check(byName.Keys.Where(n => n.StartsWith("m_gacha_") || n.StartsWith("m_common_gacha_")).All(permanent.Contains),
@@ -89,7 +102,10 @@ try {
  manifest.BannerCaptions.Add(home); Write();
  Check(!manifest.HasSameRules(equivalent) && UiImageManifest.Read(temporary).HasSameRules(manifest),"Banner caption change ignored");
  foreach (var invalid in new[] {home, home with {Sprite="btn_home"}, home with {Sprite="m_gacha_1000",Title="<b>文本"},
-     home with {Sprite="m_event_1001",Title="a\nb"}, home with {Sprite="m_other_1002",SourceRgbaSha256="1234"}})
+     home with {Sprite="m_event_1001",Title="a\nb"}, home with {Sprite="m_other_1002",SourceRgbaSha256="1234"},
+     home with {Sprite="page_bg_0987_front"},home with {Sprite="m_other_8000",Placement="middle"},
+     home with {Sprite="page_bg_0987_front",Placement="anything"},
+     home with {Sprite="page_bg_0987_front",Placement="left",CacheRgbaSha256="bad"}})
  {
      manifest.BannerCaptions.Add(invalid); Write();
      Reject(()=>UiImageManifest.Read(temporary),"Unsafe or repeated banner accepted");

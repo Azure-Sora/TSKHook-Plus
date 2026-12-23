@@ -67,7 +67,8 @@ public static class UiHandbook
         // Serialize once. Default escaping protects the script boundary even
         // when a displayed sentence contains quotes or line separators.
         var json = JsonSerializer.Serialize(new object[] { result, ChineseTextConverter.Convert("日文原文",script),
-            ChineseTextConverter.Convert("中文说明",script), ChineseTextConverter.Convert("本地译文",script) });
+            ChineseTextConverter.Convert("中文说明",script), ChineseTextConverter.Convert("本地译文",script),
+            ChineseTextConverter.Convert("本篇目录",script),ChineseTextConverter.Convert("回到开头",script) });
         if (json.Length > 512*1024) throw new InvalidDataException("Handbook translations are too large.");
         return json;
     }

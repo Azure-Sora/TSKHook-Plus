@@ -64,6 +64,7 @@ public sealed class UiImageManifest
             if (rule == null || !keys.Add("caption:" + rule.Sprite))
                 throw new InvalidDataException("Duplicate or empty banner caption.");
             ValidateHash(rule.SourceRgbaSha256);
+            if (rule.CacheRgbaSha256 != null) ValidateHash(rule.CacheRgbaSha256);
             rule.Validate();
         }
         return manifest;
