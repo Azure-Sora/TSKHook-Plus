@@ -1,11 +1,21 @@
 using System.Runtime.InteropServices;
 
+public sealed class FooterView : UnityEngine.Component
+{
+    public UnityEngine.Sprite[] btnOnSrcs, btnOffSrcs;
+}
+
 namespace Il2CppInterop.Runtime
 {
     public static class Casts { public static T TryCast<T>(this object value) where T : class => value as T; }
     public static class Il2CppType { public static Type Of<T>() => typeof(T); }
 }
 namespace Il2CppSystem.Collections.Generic { public class List<T> : System.Collections.Generic.List<T> { } }
+namespace Il2CppSystem
+{
+    public class Type { public static implicit operator Type(System.Type type) => new(); }
+    public record Object(string Key) { public static implicit operator Object(string key) => new(key); }
+}
 namespace UnityEngine
 {
     public class Object
@@ -24,16 +34,48 @@ namespace UnityEngine
     {
         public GameObject gameObject = new();
         public Component GetComponent(Type type) => gameObject.Components.GetValueOrDefault(type);
+        public Transform transform => gameObject.transform;
+        public T GetComponent<T>() where T : Component => gameObject.GetComponent<T>();
     }
     public class GameObject : Object
     {
         public bool activeInHierarchy = true;
+        public bool activeSelf => activeInHierarchy;
+        public GameObject() { }
+        public GameObject(string value, Il2CppSystem.Type[] types) { name=value; }
+        public void SetActive(bool value) => activeInHierarchy=value;
+        public T GetComponent<T>() where T : Component =>
+            transform as T ?? Components.GetValueOrDefault(typeof(T)) as T;
+        public T AddComponent<T>() where T : Component,new()
+        {
+            var c = new T {gameObject=this};
+            Components.Add(typeof(T),c); return c;
+        }
         public SceneManagement.Scene scene = new();
         public Dictionary<Type,Component> Components = new();
+        public Component[] GetComponentsInChildren(Type type,bool includeInactive) =>
+            Components.Values.Where(type.IsInstanceOfType).Concat(transform.Children
+                .SelectMany(child => child.GetComponentsInChildren(type,includeInactive))).ToArray();
         private Transform node;
-        public Transform transform => node ??= new Transform { gameObject = this };
+        public Transform transform => node ??= new RectTransform { gameObject = this };
     }
-    public class Transform : Component { public int childCount => 0; public Transform GetChild(int index) => null; }
+    public class Transform : Component
+    {
+        public Transform parent;
+        public List<GameObject> Children = new();
+        public void SetParent(Transform value, bool keepPosition) { parent=value; value.Children.Add(gameObject); }
+        public int childCount => Children.Count;
+        public Transform GetChild(int index) => Children[index].transform;
+    }
+    public class RectTransform : Transform
+    {
+        public Vector2 anchorMin,anchorMax,offsetMin,offsetMax;
+        public Rect rect = new(0,0,1024,1024);
+    }
+    public record struct Color(float R,float G,float B,float A=1) { public static Color white => new(1,1,1); }
+    public enum HorizontalWrapMode { Overflow }
+    public enum VerticalWrapMode { Overflow }
+    public enum TextAnchor { MiddleCenter }
     public class Texture : Object
     {
         public int width, height; public FilterMode filterMode; public TextureWrapMode wrapMode;
@@ -50,18 +92,29 @@ namespace UnityEngine
     {
         public Texture mainTexture;
         public bool HasProperty(string key) => true;
-        public float GetFloat(string key) => 1;
+        public float StraightAlpha = 1;
+        public float GetFloat(string key) => StraightAlpha;
     }
     public class Sprite : Object
     {
         public Texture2D texture; public Rect rect; public Vector2 pivot; public float pixelsPerUnit = 1;
         public Vector4 border; public HideFlags hideFlags;
         public Vector2[] vertices, uv; public ushort[] triangles;
-        public static Sprite Create(Texture2D texture,Rect rect,Vector2 pivot,float scale,uint extrude,SpriteMeshType mesh,Vector4 border) =>
-            new() { texture=texture,rect=rect,pivot=pivot,pixelsPerUnit=scale,border=border };
+        public static int Created;
+        public static Sprite Create(Texture2D texture,Rect rect,Vector2 pivot,float scale,uint extrude,SpriteMeshType mesh,Vector4 border)
+        {
+            Created++;
+            return new() { texture=texture,rect=rect,pivot=pivot,pixelsPerUnit=scale,border=border };
+        }
     }
-    public struct Vector2 { public float x,y; public Vector2(float x,float y) { this.x=x; this.y=y; } }
-    public struct Vector4 { }
+    public struct Vector2
+    {
+        public float x,y;
+        public Vector2(float x,float y) { this.x=x; this.y=y; }
+        public static Vector2 zero => new(0,0);
+        public static Vector2 one => new(1,1);
+    }
+    public record struct Vector4(float X,float Y,float Z,float W);
     public struct Rect { public float width,height; public Rect(float x,float y,float w,float h) { width=w; height=h; } }
     public static class Mathf { public static int RoundToInt(float value) => (int)MathF.Round(value); }
     public enum HideFlags { DontUnloadUnusedAsset }
@@ -90,8 +143,27 @@ namespace UnityEngine.SceneManagement
 }
 namespace UnityEngine.UI
 {
-    public class Image : UnityEngine.Component
+    public class Graphic : UnityEngine.Component
     {
+        public bool raycastTarget=true;
+        public Color color;
+    }
+    public class Text : Graphic
+    {
+        public string text;
+        public object font;
+        public bool supportRichText=true;
+        public TextAnchor alignment;
+        public HorizontalWrapMode horizontalOverflow;
+        public VerticalWrapMode verticalOverflow;
+        public int fontSize;
+        public float preferredWidth => fontSize * text.Split('\n').Max(s => s.Sum(c => c < 128 ? .62f : 1f));
+        public float preferredHeight => fontSize * 1.46f * text.Split('\n').Length;
+    }
+    public class Image : Graphic
+    {
+        public enum Type { Simple,Sliced }
+        public Type type;
         public bool enabled = true; public UnityEngine.Sprite sprite;
         private UnityEngine.Sprite overridden;
         // Unity's getter returns the effective sprite; null setter removes the override.
@@ -126,15 +198,37 @@ namespace Spine.Unity
 namespace TSKHook
 {
     public sealed class Setting { public bool Value = true; }
-    public sealed class Settings { public Setting ImageTranslation = new(); }
+    public sealed class ScriptSetting { public ChineseScript Value; }
+    public sealed class Settings
+    {
+        public Setting ImageTranslation = new(), BannerTitles = new(), TutorialLabels = new(), PreloadMenus = new();
+        public ScriptSetting Script = new();
+    }
     public static class TSKConfig { public static bool TranslationEnabled = true,UiTranslationEnabled = true; public static Settings Settings = new(); }
     internal static class UiRuntimeActivity { internal static bool InBattle; }
+    internal static class Patch { public static object TranslateFont=new(); }
+    internal static class UiTranslationService
+    {
+        public static int RenderedRevision { get; set; }
+        public static int BannerRevision { get; set; }
+        public static UiBannerCatalog HomeBanners { get; set; }
+        public static UiBannerCatalog RecruitBanners { get; set; }
+        public static string BannerTitle(string name,UiBannerKind kind,ChineseScript script) => kind==UiBannerKind.Unknown ? null : "列表"+name;
+        public static string ConvertText(string text) => ChineseTextConverter.Convert(text,TSKConfig.Settings.Script.Value);
+    }
     internal static class UiTextureReadback
     {
         internal static int Reads;
+        internal static bool IsAsynchronous = true;
+        internal static int Offers;
+        internal static void Prime(UnityEngine.Texture source) { Offers++; }
         internal static Task<RgbaPixels> Next;
+        internal static bool Busy;
+        internal static bool CanStartBackground(int width,int height) => !Busy;
         internal static Task<RgbaPixels> Get(UnityEngine.Texture source) { Reads++; var next=Next; Next=null; return next ?? Task.FromResult(source.Pixels); }
         internal static void Update(bool allow) { }
+        internal static void SubmitPending() { }
+        internal static void Forget(UnityEngine.Texture texture) { }
         internal static void Clear() { }
     }
     internal static class Plugin { internal static class Global { internal static readonly LogSink Log = new(); } }

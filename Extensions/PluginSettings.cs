@@ -37,6 +37,10 @@ public sealed class PluginSettings
     public ConfigEntry<float> Zoom { get; }
     public ConfigEntry<bool> UiTranslation { get; }
     public ConfigEntry<bool> ImageTranslation { get; }
+    public ConfigEntry<bool> PreloadMenus { get; }
+    public ConfigEntry<bool> BannerTitles { get; }
+    public ConfigEntry<bool> TutorialLabels { get; }
+    public ConfigEntry<bool> Handbook { get; }
     public ConfigEntry<ChineseScript> Script { get; }
     public ConfigEntry<bool> Capture { get; }
     public ConfigEntry<int> FlushSeconds { get; }
@@ -60,13 +64,17 @@ public sealed class PluginSettings
         Translation = Bind("Translation", "Enabled", true, "翻译总开关", "与 F11 使用同一设置；已加载页面可能需要重新打开。", null);
         UiTranslation = Bind("Translation", "UIEnabled", true, "UI 汉化", "总翻译开启时有效；包括文本和已安装的常驻 UI 图片。", null);
         ImageTranslation = Bind("Translation", "ImagesEnabled", true, "图片汉化", "独立控制图片覆盖；新图片准备延后至战斗结束。", null);
+        PreloadMenus = Bind("Translation", "PreloadMenus", true, "预载常用菜单图片", "从标题页开始，在空闲帧校验本机已有的常用菜单和横幅，减少切页时短暂显示日文。会额外占用内存，关闭后按需加载。", null);
+        BannerTitles = Bind("Translation", "BannerTitles", true, "横幅中文标题", "显示首页轮播、活动列表、商店推荐、招募和限时兑换所的中文说明。关闭后恢复限时兑换券原图，常驻导航与已汉化的招募标志仍使用中文。", null);
+        TutorialLabels = Bind("Translation", "TutorialLabels", true, "教程中文说明", "在已核对的帮助页内显示中文标题和操作提示。翻页后按新原图重新校验，可随时关闭。", null);
+        Handbook = Bind("Translation", "Handbook", true, "游戏帮助手册", "在菜单的帮助窗口显示本地中文说明。可切换到日文原文核对。目录中未收录的主题仍显示原文。", null);
         Script = Bind("Translation", "ChineseScript", ChineseScript.Original, "中文简繁转换", "保持原样、简体或繁体；仅逐字转换译文，不处理词语，不转换图片。已打开页面可能需要重新进入。", null);
         Capture = Bind("Capture", "Enabled", false, "捕获新文本", "结构化捕获并增量保存；可随时开关。", null);
         FlushSeconds = Bind("Capture", "FlushSeconds", 5, "写入间隔（秒）", "批量写入捕获记录；关闭捕获时立即保存。", new AcceptableValueRange<int>(1, 300));
         AutoUpdate = Bind("Updates", "Enabled", true, "自动更新翻译资源", "仅在游戏启动后检查一次文字与图片；失败保留本地资源，右下角显示检查及更新进度。可通过维护菜单手动检查。", null);
         ManifestUrl = Bind("Updates", "ManifestUrl", "https://github.com/Azure-Sora/TSKHook-UITranslations/releases/latest/download/manifest.json", "文字更新清单地址", "HTTPS 文字包清单；修改后下次检查使用。", null);
         ImageManifestUrl = Bind("Updates", "ImageManifestUrl", "https://github.com/Azure-Sora/TSKHook-UITranslations/releases/download/image-channel/image-manifest.json", "图片更新清单地址", "独立图片资源渠道；图片版本与文字版本互不影响。首次发布渠道前检查失败会继续使用本地图片。", null);
-        LocalPreview = Bind("Updates", "LocalPreview", false, "本地预览模式", "维护者专用：读取 ui_preview.jsonl 并监听变化；暂停公共包更新。", null);
+        LocalPreview = Bind("Updates", "LocalPreview", false, "本地预览模式", "约每两秒检查文字、本地修词、图片清单、剧情人名和当前章节的本地预览。暂停公共文字和图片包更新。", null);
         Action = Bind("Maintenance", "Action", MaintenanceAction.None, "执行操作", "选择后执行一次并自动恢复无操作；重新读取配置包括原 F1 的窗口与译文重载。", null);
         LastResult = config.Bind("Maintenance", "LastResult", "尚未执行维护操作", new ConfigDescription("最近一次维护操作或更新检查的结果。", null,
             new ConfigurationManagerAttributes { DispName = "最近结果", ReadOnly = true }));

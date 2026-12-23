@@ -22,7 +22,6 @@ public class Plugin : BasePlugin
         TSKConfig.Initialize(Config);
         UiRuntimeController.Initialize();
         Window.Init();
-        Translation.InitAsync().Wait();
         Patch.Initialize();
 
         AddComponent<PluginBehavior>();

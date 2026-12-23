@@ -36,21 +36,48 @@ Check(image.overrideSprite.texture.Pixels.Bytes.SequenceEqual(translated.Bytes),
 var reads = UiTextureReadback.Reads;
 var second = new Image { sprite=source };
 UiRuntimeActivity.InBattle=true;
-UiImageTranslationService.Notify(second); await Pump(() => second.HasOverride);
+UiImageTranslationService.Notify(second);
+Check(second.HasOverride,"warm OnEnable binds before the next Update");
 Check(second.overrideSprite==image.overrideSprite && UiTextureReadback.Reads==reads,"warm replacement can bind during battle without readback");
 UiRuntimeActivity.InBattle=false;
 var changed = Source(); changed.name="untranslated";
-image.sprite=changed; await Pump(() => !image.HasOverride);
+image.sprite=changed;
+UiImageTranslationService.BeforeRender();
+Check(!image.HasOverride,"pooled image sheds the old translation before rendering");
+await Pump(() => !image.HasOverride);
 Check(image.overrideSprite==changed,"watcher detects pooled image base changes without setter notifications");
 image.sprite=source; await Pump(() => image.HasOverride);
 Check(image.overrideSprite==second.overrideSprite,"watcher restores cached cover after selected/unselected state changes");
 var assignedLater=new Image();
 UiImageTranslationService.Notify(assignedLater); UiImageTranslationService.Update();
 assignedLater.sprite=source;
+UiImageTranslationService.BeforeRender();
+Check(assignedLater.overrideSprite==second.overrideSprite,"sprite set after OnEnable and Update can bind before the first draw");
 await Pump(() => assignedLater.HasOverride);
 Check(assignedLater.overrideSprite==second.overrideSprite,"sprite assigned after OnEnable is discovered without setter hook");
+var delayedEnable = new Image();
+UiImageTranslationService.Notify(delayedEnable);
+UiImageTranslationService.BeforeRender();
+delayedEnable.sprite=source;
+UiImageTranslationService.BeforeRender();
+Check(delayedEnable.overrideSprite==second.overrideSprite,"warm image assigned on next frame bypasses slow queue");
+var placeholder=new Image {sprite=changed};
+UiImageTranslationService.Notify(placeholder);
+placeholder.sprite=source;
+UiImageTranslationService.BeforeRender();
+Check(placeholder.overrideSprite==second.overrideSprite,"button replaces a non-empty placeholder before the first draw");
+var noLongerVisible = new Image();
+UiImageTranslationService.Notify(noLongerVisible);
+noLongerVisible.enabled=false;
+noLongerVisible.sprite=source;
+UiImageTranslationService.BeforeRender();
+Check(!noLongerVisible.HasOverride,"late assignment cannot bind a disabled row");
 TSKConfig.Settings.ImageTranslation.Value=false; UiImageTranslationService.Update();
 Check(!second.HasOverride && second.sprite==source,"turning off images restores game sprite");
+TSKConfig.Settings.ImageTranslation.Value=true; UiImageTranslationService.Notify(second);
+Check(second.HasOverride,"warm re-enable can bind before Update");
+TSKConfig.Settings.ImageTranslation.Value=false; UiImageTranslationService.Update();
+Check(!second.HasOverride,"disable before the first Update also restores warm bindings");
 TSKConfig.Settings.ImageTranslation.Value=true; UiImageTranslationService.Notify(second); await Pump(() => second.HasOverride);
 var external=Source(); external.name="other-mod";
 second.overrideSprite=external;
@@ -70,6 +97,24 @@ Check(stale.overrideSprite.texture.Pixels.Bytes.SequenceEqual(translatedB.Bytes)
 var retained=stale.overrideSprite;
 UiImageTranslationService.Install(Package("B",translatedB));
 Check(stale.overrideSprite==retained,"equivalent-package install retains live covers");
+PreparedImagePackage Extended(string checksum,RgbaPixels replacement)
+{
+    var p = Package("B",translatedB);
+    p.Manifest.Sprites.Add(p.Manifest.Sprites[0] with { Sprite="new",File="new.png",Sha256=checksum });
+    return p with { Pixels = new Dictionary<string,RgbaPixels>(p.Pixels) { ["new.png"]=replacement } };
+}
+UiImageTranslationService.Install(Extended("v1",translated));
+Check(stale.HasOverride && stale.overrideSprite==retained,"new rule does not unbind unchanged covers");
+var added = new Image { sprite=Source() }; added.sprite.name = "new";
+UiImageTranslationService.Notify(added); await Pump(() => added.HasOverride);
+Check(added.overrideSprite.texture.Pixels.Bytes.SequenceEqual(translated.Bytes),"new rule applies alongside existing translations");
+var obsolete = added.overrideSprite;
+UiImageTranslationService.Install(Extended("v2",translatedB));
+Check(obsolete==null && stale.overrideSprite==retained,"only obsolete translated sprite destroyed");
+await Pump(() => added.HasOverride);
+Check(added.overrideSprite.texture.Pixels.Bytes.SequenceEqual(translatedB.Bytes),"changed rule rebinds live component without scene change");
+UiImageTranslationService.Install(Package("B",translatedB));
+Check(!added.HasOverride && stale.HasOverride && stale.overrideSprite==retained,"removing a single rule restores only that sprite");
 
 var root=new GameObject();
 var bootstrap=new Image {gameObject=root,sprite=Source()};
@@ -91,6 +136,53 @@ reads=UiTextureReadback.Reads;
 for(var i=0;i<10;i++) { UiImageTranslationService.Notify(rejected); UiImageTranslationService.Update(); }
 Check(UiTextureReadback.Reads==reads,"rejected source does not restart expensive work");
 
+var nav = Extended("footer",translated);
+nav.Manifest.Sprites[0].Sprite="btn_home";
+nav.Manifest.Sprites[1].Sprite="btn_home_on";
+UiImageTranslationService.Install(nav);
+var normal=Source(); normal.name="btn_home";
+var selected=Source(); selected.name="btn_home_on";
+var unused=Source(); unused.name="untranslated";
+var footer=new FooterView {btnOffSrcs=new[] {normal,normal},btnOnSrcs=new[] {selected,unused}};
+footer.gameObject.Components[typeof(FooterView)]=footer;
+var tab=new Image {sprite=normal};
+tab.gameObject.transform.parent=footer.gameObject.transform;
+var created=Sprite.Created; reads=UiTextureReadback.Reads;
+UiRuntimeActivity.InBattle=true;
+UiImageTranslationService.Notify(tab); UiImageTranslationService.Update();
+Check(UiTextureReadback.Reads==reads,"no speculative work during battle");
+UiRuntimeActivity.InBattle=false;
+TSKConfig.Settings.PreloadMenus.Value=false;
+await Pump(() => tab.HasOverride);
+for (var i=0;i<5;i++) UiImageTranslationService.Update();
+Check(UiTextureReadback.Reads==reads+1 && Sprite.Created==created+1,"opt out skips unselected navigation states");
+TSKConfig.Settings.PreloadMenus.Value=true;
+await Pump(() => tab.HasOverride && Sprite.Created>=created+2);
+Check(tab.sprite==normal && tab.overrideSprite.name=="TSKHook.zh.btn_home" && UiTextureReadback.Reads==reads+2,
+    "only validated footer states prepared, no tab or unrelated sprite changed");
+tab.sprite=selected; UiImageTranslationService.BeforeRender();
+Check(tab.overrideSprite.name=="TSKHook.zh.btn_home_on" && UiTextureReadback.Reads==reads+2,
+    "first selection reuses the verified alternative without another frame or readback");
+tab.sprite=normal; UiImageTranslationService.BeforeRender();
+Check(tab.overrideSprite.name=="TSKHook.zh.btn_home","return to normal before drawing");
+
+var exchange = Extended("exchange", translated);
+exchange.Manifest.Sprites[0].Sprite = "btn_exchange_gacha_0005";
+exchange.Manifest.Sprites[1].Sprite = "btn_common_exchange_gacha_0027";
+UiImageTranslationService.Install(exchange);
+var fixedTab = new Image {sprite=Source()}; fixedTab.sprite.name="btn_exchange_gacha_0005";
+var ticket = new Image {sprite=Source()}; ticket.sprite.name="btn_common_exchange_gacha_0027";
+UiImageTranslationService.Notify(fixedTab);
+UiImageTranslationService.Notify(ticket);
+await Pump(() => fixedTab.HasOverride && ticket.HasOverride);
+var kept = fixedTab.overrideSprite;
+TSKConfig.Settings.BannerTitles.Value=false;
+UiImageTranslationService.Update();
+Check(!ticket.HasOverride && fixedTab.overrideSprite==kept,"banner opt-out preserves permanent exchange art");
+TSKConfig.Settings.BannerTitles.Value=true;
+await Pump(() => ticket.HasOverride);
+Check(fixedTab.overrideSprite==kept,"changing banner rules rechecks a visible unmodified sprite without reopening");
+
 foreach(var multiple in new[] {false,true})
 {
     var texture = new Texture2D(2,2,TextureFormat.RGBA32,false,false) {name="atlas",Pixels=sourcePixels};
@@ -107,9 +199,36 @@ foreach(var multiple in new[] {false,true})
     await Pump(() => multiple ? graphic.CustomTextureOverride.ContainsKey(texture) : graphic.OverrideTexture!=null);
     var replacement=multiple ? graphic.CustomTextureOverride[texture] : graphic.OverrideTexture;
     Check(replacement.Pixels.Bytes.SequenceEqual(translated.Bytes),$"Spine pixels applied, multiple={multiple}");
+    var late = new SkeletonGraphic {SkeletonDataAsset=asset,baseTexture=texture,allowMultipleCanvasRenderers=multiple};
+    var warmReads = UiTextureReadback.Reads;
+    UiImageTranslationService.Notify(late);
+    UiImageTranslationService.BeforeRender();
+    Check((multiple ? late.CustomTextureOverride.GetValueOrDefault(texture) : late.OverrideTexture) == replacement &&
+        UiTextureReadback.Reads == warmReads, "a warm Spine card enabled after Update binds before rendering");
+    var expanded = Package("C",translated);
+    expanded.Manifest.Spine.Add(manifest.Spine[0]);
+    UiImageTranslationService.Install(expanded with { Pixels = new Dictionary<string,RgbaPixels>(expanded.Pixels) { ["title.png"]=translated } });
+    Check(replacement != null && (multiple ? graphic.CustomTextureOverride[texture] : graphic.OverrideTexture) == replacement,
+        "adding a sprite does not unbind an unchanged Spine card");
+    var future=System.Diagnostics.Stopwatch.GetTimestamp()+300L*System.Diagnostics.Stopwatch.Frequency;
+    UiImageTranslationService.Cleanup(future,0);
+    Check(replacement!=null,"active Spine cards are independent of the idle budget");
+    graphic.enabled=late.enabled=false;
+    UiImageTranslationService.Cleanup(future+300L*System.Diagnostics.Stopwatch.Frequency);
+    Check(replacement!=null,"five minutes on screen do not count against the warm retention period");
+    graphic.enabled=true;
+    UiImageTranslationService.Notify(graphic);
+    UiImageTranslationService.BeforeRender();
+    Check(replacement!=null && (multiple ? graphic.CustomTextureOverride[texture] : graphic.OverrideTexture)==replacement &&
+        UiTextureReadback.Reads==warmReads,"returning to a long-open menu reuses its checked texture");
     TSKConfig.Settings.ImageTranslation.Value=false; UiImageTranslationService.Update();
     Check(multiple ? !graphic.CustomTextureOverride.ContainsKey(texture) : graphic.OverrideTexture==null,"Spine disable restores only our texture mapping");
+    UiImageTranslationService.Cleanup(multiple ? future+450L*System.Diagnostics.Stopwatch.Frequency : future, multiple ? 64L : 0L);
+    Check(replacement==null,multiple ? "idle timeout releases textures" : "memory limit releases idle textures");
     TSKConfig.Settings.ImageTranslation.Value=true;
 }
+checks += await PreloadTests.Run(Source,sourcePixels,translated);
+checks += await TutorialTests.Run(args);
+checks += await BannerTests.Run(args);
 UiImageTranslationService.Shutdown();
 Console.WriteLine($"PASS: {checks} image-service lifecycle assertions (Unity substitutes; game integration remains manual)");

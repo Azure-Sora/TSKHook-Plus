@@ -50,7 +50,7 @@ namespace TSKHook
     internal static unsafe class NativeFixture
     {
         internal static bool Done, Error;
-        internal static int Submissions;
+        internal static int Submissions, PendingId;
         internal static readonly byte[] Pixels = Enumerable.Range(0,16).Select(i => (byte)i).ToArray();
         internal static readonly IntPtr ArrayPointer = Marshal.AllocHGlobal(IntPtr.Size*4+16);
         internal static readonly IntPtr PixelPointer = IntPtr.Add(ArrayPointer,IntPtr.Size*4);
@@ -59,7 +59,8 @@ namespace TSKHook
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Submit(IntPtr source,int mip,int format,IntPtr destination,Request* request)
         { Submissions++; request->Pointer = (IntPtr)Submissions; request->Version = 1; }
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })] private static byte IsDone(Request* request) => (byte)(Done ? 1 : 0);
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })] private static byte IsDone(Request* request) =>
+            (byte)(Done && request->Pointer != (IntPtr)PendingId ? 1 : 0);
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })] private static byte HasError(Request* request) => (byte)(Error ? 1 : 0);
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })] private static int Size(Request* request) => 16;
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })] private static IntPtr Data(Request* request,int layer) => PixelPointer;

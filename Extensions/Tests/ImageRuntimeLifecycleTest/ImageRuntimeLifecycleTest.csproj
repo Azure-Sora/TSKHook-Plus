@@ -3,5 +3,9 @@
   <ItemGroup>
     <ProjectReference Include="../../Core/TSKHook.Translation.Core.csproj" />
     <Compile Include="../../UiImageTranslationService.cs" Link="UiImageTranslationService.cs" />
+    <Compile Include="../../UiMenuPreload.cs" Link="UiMenuPreload.cs" />
+    <Compile Include="../../UiBannerCaptionService.cs" Link="UiBannerCaptionService.cs" />
+    <Compile Include="../../UiTutorialCaptionService.cs" Link="UiTutorialCaptionService.cs" />
+    <Compile Include="../../UiCaptionSkin.cs" Link="UiCaptionSkin.cs" />
   </ItemGroup>
 </Project>

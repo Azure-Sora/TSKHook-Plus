@@ -10,7 +10,6 @@ namespace TSKHook;
 
 public class Patch
 {
-    private static string currentAdvId;
     public static string fontName = "notosanscjktc";
     public static AssetBundle fontBundle;
     public static Font TranslateFont;
@@ -76,20 +75,12 @@ public class Patch
     {
         if (!TSKConfig.TranslationEnabled)
         {
+            _ = Translation.Stories.OpenChapter(null);
             return;
         }
 
-        if (scenarioLabel != null)
-        {
-            EnsureTranslationFontLoaded();
-
-            currentAdvId = scenarioLabel.ToLower();
-            if (!Translation.chapterDicts.ContainsKey(currentAdvId))
-            {
-                Translation.FetchChapterTranslationAsync(currentAdvId).Wait();
-            }
-            Plugin.Global.Log.LogInfo(scenarioLabel);
-        }
+        EnsureTranslationFontLoaded();
+        _ = Translation.Stories.OpenChapter(scenarioLabel);
     }
 
     [HarmonyPrefix]
@@ -102,7 +93,7 @@ public class Patch
         }
 
         string value;
-        if (Translation.chapterDicts.ContainsKey(currentAdvId) && Translation.chapterDicts[currentAdvId].TryGetValue(__instance.TitleText, out value))
+        if (Translation.Stories.TryChapter(__instance.TitleText, out value))
         {
             __instance.TitleText = value.IsNullOrEmpty() ? __instance.TitleText : UiTranslationService.ConvertText(value);
         }
@@ -139,6 +130,7 @@ public class Patch
     [HarmonyPatch(typeof(UguiNovelText), "OnEnable")]
     public static void FontPatch(ref UguiNovelText __instance)
     {
+        UiFontFallbackPatch.ObserveSettingsSample(__instance);
         if (!TSKConfig.TranslationEnabled)
         {
             return;
@@ -160,7 +152,7 @@ public class Patch
         }
 
         string value;
-        if (Translation.nameDicts.TryGetValue(__result, out value))
+        if (Translation.Stories.TryName(__result, out value))
         {
             __result = value.IsNullOrEmpty() ? __result : UiTranslationService.ConvertText(value);
         }
@@ -176,7 +168,7 @@ public class Patch
         }
 
         string value;
-        if (Translation.nameDicts.TryGetValue(__result, out value))
+        if (Translation.Stories.TryName(__result, out value))
         {
             __result = value.IsNullOrEmpty() ? __result : UiTranslationService.ConvertText(value);
         }
@@ -193,7 +185,7 @@ public class Patch
         }
 
         string value;
-        if (Translation.chapterDicts.ContainsKey(currentAdvId) && Translation.chapterDicts[currentAdvId].TryGetValue(__result, out value))
+        if (Translation.Stories.TryChapter(__result, out value))
         {
             __result = value.IsNullOrEmpty() ? __result : UiTranslationService.ConvertText(value);
         }

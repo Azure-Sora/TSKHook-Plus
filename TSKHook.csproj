@@ -4,7 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>TSKHook</AssemblyName>
     <Description>TSKHook</Description>
-    <Version>1.7.2</Version>
+    <Version>1.8.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Compile Include="*.cs;Extensions/*.cs;Extensions/Core/*.cs" />
+    <EmbeddedResource Include="Extensions/Handbook.js" LogicalName="TSKHook.Handbook.js" />
     <EmbeddedResource Include="Extensions/Core/Data/OpenCC-LICENSE.txt.gz" LogicalName="TSKHook.OpenCC.License.gz" />
     <EmbeddedResource Include="Extensions/Core/Data/chinese-characters.gz" LogicalName="TSKHook.ChineseCharacters" />
   </ItemGroup>

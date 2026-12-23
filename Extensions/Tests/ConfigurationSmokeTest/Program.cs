@@ -19,7 +19,15 @@ try
     Check(File.Exists(legacy), "legacy file preserved");
     Check(settings.Script.Value == ChineseScript.Original, "conversion defaults to original translation");
     Check(settings.ImageTranslation.Value,"image translation defaults to enabled");
+    Check(settings.PreloadMenus.Value,"preload common menus by default");
+    Check(settings.BannerTitles.Value,"banner titles default to enabled");
+    Check(settings.TutorialLabels.Value,"verified tutorial captions default to enabled");
+    Check(settings.Handbook.Value,"handbook enabled independently of images");
+    settings.Handbook.Value = false;
+    settings.TutorialLabels.Value = false;
+    settings.BannerTitles.Value = false;
     settings.ImageTranslation.Value = false;
+    settings.PreloadMenus.Value = false;
     Check(settings.ManifestUrl.Value != settings.ImageManifestUrl.Value && settings.ImageManifestUrl.Value.Contains("image-channel"), "separate resource manifests");
     settings.Script.Value = ChineseScript.Traditional;
     settings.Translation.Value = true;
@@ -28,8 +36,12 @@ try
     var reopened = new PluginSettings(new ConfigFile(cfg, false), legacy, warnings.Add);
     Check(reopened.Translation.Value && reopened.Width.Value == 1920, "new settings survive restart, old JSON not reimported");
     Check(reopened.Action.Value == MaintenanceAction.None, "persisted action cannot replay at startup");
+    Check(!reopened.Handbook.Value,"handbook opt-out persists");
     Check(reopened.Script.Value == ChineseScript.Traditional, "script selection survives configuration reload");
     Check(!reopened.ImageTranslation.Value,"independent image translation setting persists");
+    Check(!reopened.PreloadMenus.Value,"menu preload can be disabled independently");
+    Check(!reopened.BannerTitles.Value,"banner titles can be disabled independently");
+    Check(!reopened.TutorialLabels.Value,"tutorial captions can be disabled independently");
     var edited = File.ReadAllText(cfg).Replace("WindowWidth = 1920", "WindowWidth = 1800");
     File.WriteAllText(cfg, edited);
     reopened.Action.Value = MaintenanceAction.ReloadConfiguration;

@@ -14,6 +14,11 @@ internal static class UiRuntimeController
 {
     private static readonly CancellationTokenSource Lifetime = new();
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(45) };
+    private static readonly HttpClient StoryClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = StoryDictionary.MaxSize
+    };
+    private static bool storiesEnabled;
     private static readonly ConcurrentQueue<Action> MainThread = new();
     private static readonly string Root = Path.Combine(Paths.PluginPath, "TSKHook");
     private static readonly TranslationPackageStore Packages = new(Path.Combine(Root, "packages"));
@@ -22,6 +27,12 @@ internal static class UiRuntimeController
     private static bool startupUpdatePending = true;
     private static DateTime nextPreview;
     private static DateTime previewStamp;
+    private static DateTime imagePreviewStamp;
+    private static DateTime labelPreviewStamp;
+    private static readonly string PreviewText = Path.Combine(Root,"ui_preview.jsonl");
+    private static readonly string PreviewLabels = Path.Combine(Root,UiLocalLabels.FileName);
+    private static readonly string PreviewImages = Path.Combine(Root,"ui_images_preview");
+    private static readonly string PreviewManifest = Path.Combine(PreviewImages,"manifest.json");
     private static int updateRunning;
     private static int stopped;
     private static int width, height, fps;
@@ -30,21 +41,35 @@ internal static class UiRuntimeController
     private static PropertyInfo managerVisible;
     private static bool managerSearched;
     private static bool runtimeReady;
-    private static int textRequest, imageRequest;
+    private static int textRequest, imageRequest, labelRequest;
     private static PreparedText pendingText;
     private static PreparedImages pendingImages;
+    private static PreparedLabels pendingLabels;
     private static Action pendingProgress;
     private static readonly SemaphoreSlim PreparationGate = new(1,1);
     private sealed record PreparedText(int Request, string Path, UiTranslationIndex Index);
     private sealed record PreparedImages(int Request, PreparedImagePackage Package);
+    private sealed record PreparedLabels(int Request, UiLocalLabels Labels);
 
     internal static void Initialize()
     {
         width = TSKConfig.width; height = TSKConfig.height; fps = TSKConfig.FPS;
         preview = TSKConfig.Settings.LocalPreview.Value;
+        if (preview)
+        {
+            previewStamp = File.GetLastWriteTimeUtc(PreviewText);
+            imagePreviewStamp = File.GetLastWriteTimeUtc(PreviewManifest);
+            labelPreviewStamp = File.GetLastWriteTimeUtc(PreviewLabels);
+            LoadLocalLabels();
+        }
         Client.DefaultRequestHeaders.UserAgent.ParseAdd("TSKHook/" + MyPluginInfo.PLUGIN_VERSION);
+        StoryClient.DefaultRequestHeaders.UserAgent.ParseAdd(MyPluginInfo.PLUGIN_NAME + "/" + MyPluginInfo.PLUGIN_VERSION);
+        Translation.Stories = new Translation(Root,
+            (id,ct) => StoryClient.GetByteArrayAsync($"https://translation.lolida.best/download/tsk/{id}/zh_Hant/?format=json",ct),
+            message => Plugin.Global.Log.LogWarning("[Translator] " + message), Lifetime.Token);
+        storiesEnabled = TSKConfig.TranslationEnabled;
+        if (storiesEnabled) _ = Translation.Stories.Configure(preview);
         UiTextCaptureService.Initialize();
-        UiTranslationService.Initialize();
         try { Images.SeedLocalAsync(Path.Combine(Root, "ui_images")).GetAwaiter().GetResult(); }
         catch (Exception e) { Plugin.Global.Log.LogWarning("[UI Images] Local seed skipped: " + e.Message); }
         LoadActiveImages();
@@ -69,6 +94,8 @@ internal static class UiRuntimeController
             if (text != null && text.Request == Volatile.Read(ref textRequest)) UiTranslationService.Install(text.Index,text.Path);
             var image = Interlocked.Exchange(ref pendingImages,null);
             if (image != null && image.Request == Volatile.Read(ref imageRequest)) UiImageTranslationService.Install(image.Package);
+            var labels = Interlocked.Exchange(ref pendingLabels,null);
+            if (labels != null && labels.Request == Volatile.Read(ref labelRequest)) UiTranslationService.InstallLabels(labels.Labels);
         }
         UiUpdatePopup.Update();
         if (TSKConfig.ConsumeChange())
@@ -81,10 +108,15 @@ internal static class UiRuntimeController
                     width = TSKConfig.width; height = TSKConfig.height; fps = TSKConfig.FPS;
                 }
                 UiTextCaptureService.Configure();
+                if (storiesEnabled != TSKConfig.TranslationEnabled)
+                {
+                    storiesEnabled = TSKConfig.TranslationEnabled;
+                    if (storiesEnabled) _ = Translation.Stories.Configure(TSKConfig.Settings.LocalPreview.Value);
+                }
                 if (preview != TSKConfig.Settings.LocalPreview.Value)
                 {
                     preview = TSKConfig.Settings.LocalPreview.Value;
-                    LoadActiveTranslations();
+                    ReloadResources();
                 }
             }
             catch (Exception e) { Report("配置应用失败：" + e.Message); }
@@ -104,10 +136,10 @@ internal static class UiRuntimeController
                         TSKConfig.Read();
                         Window.Init();
                         Patch.EnsureTranslationFontLoaded();
-                        LoadActiveTranslations();
+                        ReloadResources();
                         Report("配置已重新读取并应用。");
                         break;
-                    case MaintenanceAction.ReloadTranslations: LoadActiveTranslations(); LoadActiveImages(); break;
+                    case MaintenanceAction.ReloadTranslations: ReloadResources(); break;
                     case MaintenanceAction.CheckForUpdates: StartUpdate(false); break;
                     case MaintenanceAction.RollbackTranslations: StartUpdate(true); break;
                     case MaintenanceAction.RollbackImages: StartUpdate(true, true); break;
@@ -124,31 +156,77 @@ internal static class UiRuntimeController
         if (preview && now >= nextPreview)
         {
             nextPreview = now.AddSeconds(2);
-            var stamp = File.GetLastWriteTimeUtc(Path.Combine(Root, "ui_preview.jsonl"));
+            if (storiesEnabled) _ = Translation.Stories.CheckPreviews();
+            var stamp = File.GetLastWriteTimeUtc(PreviewText);
             if (stamp != previewStamp) { previewStamp = stamp; LoadActiveTranslations(); }
+            stamp = File.GetLastWriteTimeUtc(PreviewLabels);
+            if (stamp != labelPreviewStamp) { labelPreviewStamp = stamp; LoadLocalLabels(); }
+            // The manifest is the commit marker. Copy PNGs first, then replace the manifest atomically.
+            stamp = File.GetLastWriteTimeUtc(PreviewManifest);
+            if (stamp != imagePreviewStamp) { imagePreviewStamp = stamp; LoadActiveImages(); }
         }
         UiImageTranslationService.Update();
         UiFontFallbackPatch.Update();
+        UiHandbookService.Update();
         return IsManagerVisible();
     }
 
-    internal static void LoadActiveTranslations()
+    internal static void ReloadResources()
     {
-        var request = Interlocked.Increment(ref textRequest);
+        if (TSKConfig.TranslationEnabled) _ = Translation.Stories.Configure(TSKConfig.Settings.LocalPreview.Value,true);
+        previewStamp = File.GetLastWriteTimeUtc(PreviewText);
+        imagePreviewStamp = File.GetLastWriteTimeUtc(PreviewManifest);
+        labelPreviewStamp = File.GetLastWriteTimeUtc(PreviewLabels);
+        LoadLocalLabels();
+        LoadActiveTranslations();
+        LoadActiveImages();
+    }
+
+    private static void LoadLocalLabels()
+    {
+        var request = Interlocked.Increment(ref labelRequest);
         var usePreview = TSKConfig.Settings.LocalPreview.Value;
         void Prepare()
         {
             try
             {
-                string path;
-                if (usePreview) path = Path.Combine(Root,"ui_preview.jsonl");
-                else
+                var labels = UiLocalLabels.Empty;
+                if (usePreview)
                 {
-                    var state = Packages.ReadState();
-                    if (state.Current != null) TranslationPackageStore.Verify(Packages.PackagePath(state.Current),state.Current);
-                    path = state.Current != null ? Packages.PackagePath(state.Current) : Path.Combine(Root,"ui_translations.jsonl");
+                    try { labels = UiLocalLabels.Parse(UiLocalLabels.ReadBytes(PreviewLabels)); }
+                    catch (FileNotFoundException) { }
+                    catch (DirectoryNotFoundException) { }
                 }
-                var candidate = new PreparedText(request,path,RuntimeAsset.Load(path));
+                if (Lifetime.IsCancellationRequested || request != Volatile.Read(ref labelRequest)) return;
+                if (!runtimeReady) UiTranslationService.InstallLabels(labels);
+                else Interlocked.Exchange(ref pendingLabels,new PreparedLabels(request, labels));
+            }
+            catch (Exception e)
+            {
+                Plugin.Global.Log.LogWarning("[UI Translation] Invalid ui_labels.json, kept previous labels: " + e.Message);
+            }
+        }
+        if (runtimeReady) RunPreparation(Prepare); else Prepare();
+    }
+
+    internal static void LoadActiveTranslations()
+    {
+        var request = Interlocked.Increment(ref textRequest);
+        var usePreview = TSKConfig.Settings.LocalPreview.Value && File.Exists(PreviewText);
+        void Prepare()
+        {
+            try
+            {
+                PreparedText Load(string path,TranslationManifest manifest = null) =>
+                    new(request,path,manifest == null ? RuntimeAsset.Load(path) : TranslationPackageStore.LoadVerified(path,manifest));
+                PreparedText Installed()
+                {
+                    var current = Packages.ReadState().Current;
+                    return current == null ? null : Load(Packages.PackagePath(current),current);
+                }
+                var candidate = UiResourceLoader.Select<PreparedText>(usePreview ? () => Load(PreviewText) : null,
+                    Installed, () => Load(Path.Combine(Root,"ui_translations.jsonl")), !runtimeReady,
+                    e => Plugin.Global.Log.LogWarning("[UI Translation] Startup fallback: " + e.Message));
                 if (Lifetime.IsCancellationRequested || request != Volatile.Read(ref textRequest)) return;
                 if (!runtimeReady) UiTranslationService.Install(candidate.Index,candidate.Path);
                 else MainThread.Enqueue(() => { if (!Lifetime.IsCancellationRequested && request == Volatile.Read(ref textRequest)) pendingText = candidate; });
@@ -161,14 +239,23 @@ internal static class UiRuntimeController
     private static void LoadActiveImages()
     {
         var request = Interlocked.Increment(ref imageRequest);
+        var usePreview = TSKConfig.Settings.LocalPreview.Value && File.Exists(PreviewManifest);
         void Prepare()
         {
             try
             {
-                var state = Images.ReadState();
-                if (state.Current != null) ImagePackageStore.VerifyDirectory(Images.PackagePath(state.Current),state.Current);
-                var path = state.Current != null ? Images.PackagePath(state.Current) : Path.Combine(Root,"ui_images");
-                var candidate = new PreparedImages(request,PreparedImagePackage.Load(path));
+                PreparedImagePackage Installed()
+                {
+                    var current = Images.ReadState().Current;
+                    if (current == null) return null;
+                    var loaded = PreparedImagePackage.Load(Images.PackagePath(current));
+                    if (loaded.Manifest.Version != current.Version) throw new InvalidDataException("Image package version mismatch.");
+                    return loaded;
+                }
+                var selected = UiResourceLoader.Select<PreparedImagePackage>(usePreview ? () => PreparedImagePackage.Load(PreviewImages) : null,
+                    Installed, () => PreparedImagePackage.Load(Path.Combine(Root,"ui_images")), !runtimeReady,
+                    e => Plugin.Global.Log.LogWarning("[UI Images] Startup fallback: " + e.Message));
+                var candidate = new PreparedImages(request,selected);
                 if (Lifetime.IsCancellationRequested || request != Volatile.Read(ref imageRequest)) return;
                 if (!runtimeReady) UiImageTranslationService.Install(candidate.Package);
                 else MainThread.Enqueue(() => { if (!Lifetime.IsCancellationRequested && request == Volatile.Read(ref imageRequest)) pendingImages = candidate; });
@@ -305,8 +392,12 @@ internal static class UiRuntimeController
         Lifetime.Cancel();
         Interlocked.Exchange(ref pendingText,null);
         Interlocked.Exchange(ref pendingImages,null);
+        Interlocked.Exchange(ref pendingLabels,null);
         Interlocked.Exchange(ref pendingProgress,null);
         UiTextCaptureService.Shutdown();
+        UiBannerCaptionService.Shutdown();
+        UiHandbookService.Shutdown();
+        UiTutorialCaptionService.Shutdown();
         UiImageTranslationService.Shutdown();
         UiUpdatePopup.Shutdown();
         UiTranslationService.Shutdown();

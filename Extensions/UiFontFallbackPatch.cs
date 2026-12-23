@@ -22,6 +22,51 @@ internal static class UiFontFallbackPatch
     [ThreadStatic] private static bool writing;
     private sealed record ComponentText(TMP_Text Text, RenderedTextState State);
     private static bool TextEnabled => TSKConfig.TranslationEnabled && TSKConfig.UiTranslationEnabled;
+    private static Utage.UguiNovelText settingsSample;
+    private static RenderedTextState sampleState;
+    private static DateTime nextSample;
+
+    // The text speed sample is a legacy Utage label. Limit rendered UI
+    // translation to this one settings control, never story dialogue.
+    internal static void ObserveSettingsSample(Utage.UguiNovelText text)
+    {
+        try
+        {
+            if (text == null || text.gameObject.name != "MessageText") return;
+            var node = text.transform.parent;
+            if (node == null || node.gameObject.name != "Alpha") return;
+            node = node.parent;
+            if (node == null || node.gameObject.name != "WINDOW_ALPHA") return;
+            for (var i=0; node != null && i<10; i++, node=node.parent)
+            {
+                if (node.gameObject.name != "PopupConfigView(Clone)") continue;
+                if (settingsSample != text) sampleState = new RenderedTextState();
+                settingsSample = text;
+                nextSample = default;
+                RefreshSample();
+                break;
+            }
+        }
+        catch (Exception e) { if (Interlocked.Increment(ref errorCount)<=5) Plugin.Global.Log.LogWarning("[UI Translation] Settings sample: "+e.Message); }
+    }
+
+    private static void RefreshSample()
+    {
+        if (sampleState == null || DateTime.UtcNow < nextSample) return;
+        nextSample = DateTime.UtcNow.AddMilliseconds(200);
+        try
+        {
+            if (settingsSample == null) { settingsSample = null; sampleState = null; return; }
+            if (!settingsSample.gameObject.activeInHierarchy) return;
+            if (sampleState.Resolve(settingsSample.text,UiTranslationService.RenderedRevision,TextEnabled,
+                TSKConfig.Settings.Script.Value,Translate,out var value)) settingsSample.text = value;
+        }
+        catch (Exception e)
+        {
+            sampleState = null; settingsSample = null;
+            if (Interlocked.Increment(ref errorCount)<=5) Plugin.Global.Log.LogWarning("[UI Translation] Settings sample: "+e.Message);
+        }
+    }
 
     private static RenderedTextState State(TMP_Text text)
     {
@@ -51,6 +96,7 @@ internal static class UiFontFallbackPatch
 
     internal static void Update()
     {
+        RefreshSample();
         var settings = (UiTranslationService.RenderedRevision,TextEnabled,TSKConfig.Settings.Script.Value);
         if (lastSettings != settings)
         {
@@ -175,6 +221,8 @@ internal static class UiFontFallbackPatch
         try
         {
             var current = text.text;
+            if (current is "ヘルプ" or "帮助" or "幫助")
+                UiHandbookService.ObserveTitle(text);
             if (current?.Length > 4096) return;
             if (!State(text).Resolve(current,UiTranslationService.RenderedRevision,TextEnabled,TSKConfig.Settings.Script.Value,Translate,out var value)) return;
             writing = true;

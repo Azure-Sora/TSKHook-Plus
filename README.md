@@ -16,17 +16,15 @@
 
 ## UI 汉化与更新
 
-当前推荐 [插件 v1.7.2](https://github.com/Azure-Sora/TSKHook-Plus/releases/tag/v1.7.2) 和 [文字包 2026.10.15.1](https://github.com/Azure-Sora/TSKHook-UITranslations/releases/tag/translations-2026.10.15.1)。1.7.2 包含 UI 翻译性能优化、独立图片开关、F1 回退和仅启动检查更新。保留“挑戦回数”控制标识保护，避免翻译导致的按钮异常，同时保护重试及下一关消耗字段；详见 [修复说明](Extensions/docs/challenge-count-hotfix-2026-10-15.md)。关闭游戏后替换插件 DLL，重新启动并重新进入结果页；文字包可独立自动更新。本次保护逻辑已通过托管回归，真实游戏按钮尚待复测。
+**本分支为 1.8.0**，配套工作台 0.6.0。安装 DLL 后重启游戏一次。常用按钮从标题页开始在空闲帧预载，首次遇到的陌生素材需要校验，期间保留原图。按 **F1 → Translation** 可分别关闭图片、预载或横幅说明。简繁转换作用于文字，图片沿用资源包字形。详见 [1.8.0 使用与验证说明](Extensions/docs/ui-refresh-1.8.0.md)。
 
-默认仅在启动游戏后检查一次文字与图片资源（约 15 秒延迟）；失败保留已有译文，不再每小时检查。维护菜单可手动检查、重载或回退上一份远程翻译包。旧 `plugins/TSKHook/ui_translations.jsonl` 可继续作为离线初始译文。F10 保留剧情缓存清理并重新加载当前 UI 包。
+**本地资源** 在 **F1 → Updates** 启用“本地预览模式”。工作台“预览与发布”可独立安装文字、图片和剧情人名，或用“本地修词…”修改自己屏幕上的用词。游戏约每两秒检查变动，**F10** 可立即请求重载。实时更新适用于已跟踪的组件，缓存了旧数据的页面需重新打开。损坏的热更新保留上一份可用译文。
 
-1.6.0 在右下角使用 Unity 小弹窗显示文字/图片检查、下载进度和结果；文字与图片独立版本、独立更新和回退。图片源及构建工具在翻译仓，插件构建只输出运行时 DLL。F1 → Translation → 中文简繁转换可选择保持原样、简体或繁体；只逐字转换译文，图片字形由图片包决定。详见 [资源更新与简繁配置](Extensions/docs/resource-updates-and-script.md)。新 DLL 已完成限定实机验收，范围见验证记录。插件标签 v1.6.0；配套文字 translations-2026.10.14.2 和图片 images-2026.10.14.3 在翻译仓独立发布。
+**公共资源** 关闭本地预览后，插件默认在启动约 15 秒后检查一次文字包和图片包。两个渠道各自更新、回退，失败时继续使用已有资源。维护操作和进度提示见 [资源更新与简繁配置](Extensions/docs/resource-updates-and-script.md)。本地预览期间暂停公共 UI 包更新，剧情社区词典仍有独立的缓存和刷新逻辑。
 
-维护者启用捕获后，插件将记录写入 `plugins/TSKHook/ui_capture/ui_texts_v2.jsonl`；工作台自动整理与翻译。开启“本地预览模式”后读取工作台生成的 `ui_preview.jsonl` 并暂停公共包更新。新包不会强制刷新所有已打开页面，必要时重新进入页面。
+维护者启用捕获后，插件将新原文增量写入 `plugins/TSKHook/ui_capture/ui_texts_v2.jsonl`。工作台可导入、翻译、审校并编译。游戏没有加载的素材仍可能缺译。保留“挑戦回数”和战斗结果中的消耗字段，详见 [控制标识保护](Extensions/docs/challenge-count-hotfix-2026-10-15.md)。
 
-文本捕获仍受游戏按需加载影响；未加载的角色/技能及图片文字不在自动覆盖范围。
-
-1.4.6 支持翻译包中的静态 UI 文字及有界数字/日期模板，在文本启用和渲染时自动替换。遇到未进入网络捕获的 UI，可使用独立的 [UI Inspector 开发工具](https://github.com/Azure-Sora/TSKHook-UITranslations/blob/main/tools/UiInspector/README.md) 导出场景 UI 树、查看文本和图片组件并预览精确匹配的翻译。工具还提供本机命令行截图、只读系统目录、点击、滚动与只悬停接口；它是可选开发 DLL，不加入正式插件的单 DLL 发布包。
+未进入捕获的静态文字可按原文或数字、日期模板在渲染时替换。可选的 [UI Inspector 开发工具](https://github.com/Azure-Sora/TSKHook-UITranslations/blob/main/tools/UiInspector/README.md) 用于核对场景与图片，正式运行无需安装。
 
 ## 开发
 
@@ -87,7 +85,7 @@ Press F1 to open ConfigurationManager. Legacy JSON settings are imported once; u
 | F6   | Reset       | Reset game speed to 1x/normal                                                 | 
 | F7   | Decrease    | Decrease game speed (2-0.5 etc), depends on your `speed` config               | 
 | F8   | Increase    | Increase game speed (1+0.5 etc), depends on your `speed` config               |
-| F10  | Translation | Clear translation cache                                                       |
+| F10  | Translation | Reload UI text, images and story dictionaries                                  |
 | F11  | Translation | Enable/Disable translation feature                                            |
 | F12  | Screenshot  | Screenshot current frame and save to Pictures(`C:\Users\<username>\Pictures`) |
 | Ctrl | Skip text   | Skip text via Ctrl button, just like Galgame control system                   |

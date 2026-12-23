@@ -14,6 +14,13 @@ public class PluginBehavior : MonoBehaviour
     private static float LastFPSExecuteTime { get; set; }
     private static float LastSkipExecuteTime { get; set; }
 
+    private void LateUpdate()
+    {
+        UiImageTranslationService.BeforeRender();
+        UiBannerCaptionService.BeforeRender();
+        UiTutorialCaptionService.BeforeRender();
+    }
+
     private void Update()
     {
         if (UiRuntimeController.Update()) return;
@@ -70,10 +77,9 @@ public class PluginBehavior : MonoBehaviour
 
         if (Input.GetKeyDown(KeyCode.F10))
         {
-            Translation.chapterDicts = new();
-            UiRuntimeController.LoadActiveTranslations();
-            Plugin.Global.Log.LogInfo("[Translator] cache cleared.");
-            Notification.Popup("Translation", "Translation cache cleared and UI translations reloaded.");
+            UiRuntimeController.ReloadResources();
+            Plugin.Global.Log.LogInfo("[Translator] Reloading UI text, images and story dictionaries.");
+            Notification.Popup("Translation", "Reloading UI text, images and story dictionaries.");
         }
 
         if (Input.GetKeyDown(KeyCode.F11))
