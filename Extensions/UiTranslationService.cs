@@ -4,19 +4,33 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
-using BepInEx;
 
 namespace TSKHook;
 
 internal static class UiTranslationService
 {
-    private static readonly object ReloadLock = new();
     private static readonly ConcurrentDictionary<string, byte> LoggedApis = new(StringComparer.Ordinal);
     private static UiTranslationIndex translations = UiTranslationIndex.Empty;
+    private static readonly UiBannerCatalog[] Banners = new UiBannerCatalog[Enum.GetValues<UiBannerKind>().Length];
+    private static int bannerRevision;
+    internal static int BannerRevision => Volatile.Read(ref bannerRevision);
+    internal static UiBannerCatalog HomeBanners => Volatile.Read(ref Banners[(int)UiBannerKind.Home]);
+    internal static UiBannerCatalog RecruitBanners => Volatile.Read(ref Banners[(int)UiBannerKind.Gacha]);
+    private static readonly Action<UiBannerCatalog> PublishBanners = catalog =>
+    {
+        Volatile.Write(ref Banners[(int)catalog.Kind],catalog);
+        Interlocked.Increment(ref bannerRevision);
+    };
+    internal static string BannerTitle(string sprite, UiBannerKind kind, ChineseScript script) =>
+        Volatile.Read(ref Banners[(int)kind])?
+            .Resolve(sprite,Volatile.Read(ref translations),script);
     private static RenderedTextCache rendered = new(UiTranslationIndex.Empty);
+    private static UiLocalLabels localLabels = UiLocalLabels.Empty;
     private static int renderedRevision;
     internal static int RenderedRevision => Volatile.Read(ref renderedRevision);
-    private static string assetPath;
+    internal static bool HasHandbook => Volatile.Read(ref translations).HandbookCount != 0;
+    internal static string HandbookPayload(string[][] menu, out int articles, out int labels) =>
+        UiHandbook.Payload(menu,Volatile.Read(ref translations),localLabels,TSKConfig.Settings.Script.Value,out articles,out labels);
     private static long translatedResponses;
     private static long translatedTexts;
     private static long inspectedResponses;
@@ -24,58 +38,39 @@ internal static class UiTranslationService
     private static int errorCount;
     private static int shutdownLogged;
 
-    internal static void Initialize()
-    {
-        assetPath = Path.Combine(Paths.PluginPath, "TSKHook", "ui_translations.jsonl");
-        Reload();
-    }
-
-    internal static bool Reload(string path = null)
-    {
-        lock (ReloadLock)
-        {
-            var candidate = path ?? assetPath;
-            try
-            {
-                var index = RuntimeAsset.Load(candidate);
-                Install(index,candidate);
-                return true;
-            }
-            catch (Exception exception)
-            {
-                Plugin.Global.Log.LogWarning($"[UI Translation] Reload rejected; previous translations retained: {exception.Message}");
-                return false;
-            }
-        }
-    }
-
     internal static void Install(UiTranslationIndex index, string path)
     {
         Volatile.Write(ref translations,index);
-        Volatile.Write(ref rendered,new RenderedTextCache(index));
+        Volatile.Write(ref rendered,new RenderedTextCache(index, labels: localLabels));
         Interlocked.Increment(ref renderedRevision);
-        assetPath = path;
         LoggedApis.Clear();
-        Plugin.Global.Log.LogInfo($"[UI Translation] Loaded {index.ExactCount} entries; ambiguous hashes excluded: {index.AmbiguousSourceHashCount}.");
+        Plugin.Global.Log.LogInfo($"[UI Translation] Loaded {index.ExactCount} entries from {Path.GetFileName(path)}; ambiguous hashes excluded: {index.AmbiguousSourceHashCount}.");
+    }
+
+    // Like Install, publish on the game thread. Do not rebuild the network
+    // translation index or reload PNGs just because one label changed.
+    internal static void InstallLabels(UiLocalLabels labels)
+    {
+        if (localLabels == labels) return;
+        localLabels = labels;
+        Volatile.Write(ref rendered,new RenderedTextCache(Volatile.Read(ref translations),labels: labels));
+        Interlocked.Increment(ref renderedRevision);
+        Plugin.Global.Log.LogInfo($"[UI Translation] Active local display labels: {labels.Entries.Count}.");
     }
 
     internal static string TranslateResponse(string apiName, string formattedResponse)
     {
-        if (!TSKConfig.TranslationEnabled || !TSKConfig.UiTranslationEnabled ||
-            string.IsNullOrWhiteSpace(formattedResponse))
-        {
-            return formattedResponse;
-        }
-
-        var trimmed = formattedResponse.TrimStart();
+        if (string.IsNullOrWhiteSpace(formattedResponse)) return formattedResponse;
+        var trimmed = formattedResponse.AsSpan().TrimStart();
         if (trimmed.Length == 0 || trimmed[0] is not ('{' or '['))
         {
             return formattedResponse;
         }
 
         var snapshot = Volatile.Read(ref translations);
-        if (snapshot.ExactCount == 0)
+        if (!TSKConfig.TranslationEnabled || !TSKConfig.UiTranslationEnabled || snapshot.ExactCount == 0)
         {
+            UiTextCaptureService.Observe(apiName,formattedResponse);
             return formattedResponse;
         }
 
@@ -86,7 +81,8 @@ internal static class UiTranslationService
             try
             {
                 if (!UiJsonTranslator.TryTranslate(apiName, formattedResponse, snapshot,
-                        out var result, out replacements, out hashFallbacks, TSKConfig.Settings.Script.Value))
+                        out var result, out replacements, out hashFallbacks, TSKConfig.Settings.Script.Value,
+                        PublishBanners, UiTextCaptureService.BeginResponse()))
                 {
                     return formattedResponse;
                 }

@@ -7,12 +7,16 @@ using System.Text.Json;
 
 namespace TSKHook;
 
+public delegate void UiSourceObserver(string apiName, string path, string source,
+    IReadOnlyDictionary<string,string> context, string sourceHash);
+
 public static class UiJsonTranslator
 {
     public static bool TryTranslate(string apiName, string json,
         UiTranslationIndex translations,
         out string translatedJson, out int replacementCount, out int hashFallbackCount,
-        ChineseScript script = ChineseScript.Original, Action<UiBannerCatalog> publishBanners = null)
+        ChineseScript script = ChineseScript.Original, Action<UiBannerCatalog> publishBanners = null,
+        UiSourceObserver observeSource = null)
     {
         translatedJson = json;
         replacementCount = 0;
@@ -28,7 +32,7 @@ public static class UiJsonTranslator
         {
             Rewrite(apiName, "$", document.RootElement,
                 new Dictionary<string, string>(StringComparer.Ordinal), translations, writer,
-                ref replacementCount, ref hashFallbackCount, script);
+                ref replacementCount, ref hashFallbackCount, script, observeSource);
         }
 
         if (publishBanners != null && UiBannerCatalog.Read(apiName,document.RootElement) is { } catalog)
@@ -45,7 +49,8 @@ public static class UiJsonTranslator
     private static void Rewrite(string apiName, string path, JsonElement element,
         IReadOnlyDictionary<string, string> inheritedContext,
         UiTranslationIndex translations,
-        Utf8JsonWriter writer, ref int replacementCount, ref int hashFallbackCount, ChineseScript script)
+        Utf8JsonWriter writer, ref int replacementCount, ref int hashFallbackCount, ChineseScript script,
+        UiSourceObserver observeSource)
     {
         switch (element.ValueKind)
         {
@@ -56,7 +61,7 @@ public static class UiJsonTranslator
                 {
                     writer.WritePropertyName(property.Name);
                     Rewrite(apiName, path + "." + property.Name, property.Value, objectContext,
-                        translations, writer, ref replacementCount, ref hashFallbackCount, script);
+                        translations, writer, ref replacementCount, ref hashFallbackCount, script, observeSource);
                 }
                 writer.WriteEndObject();
                 break;
@@ -66,15 +71,25 @@ public static class UiJsonTranslator
                 foreach (var item in element.EnumerateArray())
                 {
                     Rewrite(apiName, path + "[]", item, inheritedContext,
-                        translations, writer, ref replacementCount, ref hashFallbackCount, script);
+                        translations, writer, ref replacementCount, ref hashFallbackCount, script, observeSource);
                 }
                 writer.WriteEndArray();
                 break;
 
             case JsonValueKind.String:
                 var source = element.GetString();
-                if (!CaptureTextFilter.IsSensitivePath(path) && !TranslationProtection.IsProtectedPath(apiName, path) && TryGetTranslation(apiName, path, source,
-                        inheritedContext, translations, out var translation, out var usedHashFallback))
+                if (string.IsNullOrEmpty(source) || CaptureTextFilter.IsSensitivePath(path))
+                {
+                    writer.WriteStringValue(source);
+                    break;
+                }
+                // The optional local recorder needs the original, including
+                // untranslated labels. Share this traversal, context and hash.
+                var sourceHash = Sha256(source);
+                if (observeSource != null && CaptureTextFilter.IsCandidate(path,source))
+                    observeSource(apiName,path,source,inheritedContext,sourceHash);
+                if (!TranslationProtection.IsProtectedPath(apiName, path) && TryGetTranslation(apiName, path, source,
+                        sourceHash,inheritedContext, translations, out var translation, out var usedHashFallback))
                 {
                     writer.WriteStringValue(ChineseTextConverter.Convert(translation, script));
                     replacementCount++;
@@ -95,19 +110,11 @@ public static class UiJsonTranslator
         }
     }
 
-    private static bool TryGetTranslation(string apiName, string path, string source,
+    private static bool TryGetTranslation(string apiName, string path, string source, string sourceHash,
         IReadOnlyDictionary<string, string> context,
         UiTranslationIndex translations,
         out string translation, out bool usedHashFallback)
     {
-        translation = null;
-        usedHashFallback = false;
-        if (string.IsNullOrEmpty(source))
-        {
-            return false;
-        }
-
-        var sourceHash = Sha256(source);
         var descriptor = UiTextKeyBuilder.Build(apiName, path, source, sourceHash, context);
         return translations.TryGet(descriptor.Key, sourceHash, out translation, out usedHashFallback);
     }

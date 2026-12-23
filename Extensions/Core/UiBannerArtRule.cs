@@ -7,6 +7,7 @@ public sealed record UiBannerArtRule(string Sprite, string SourceRgbaSha256, str
     // Offline cache auditing only. BC3 rounding can differ between decoders.
     // The renderer compares exclusively against the actual game capture.
     public string CacheRgbaSha256 { get; init; }
+    public bool VariantFolder { get; init; }
     public const int Width = 300, Height = 110;
     public const int FrontWidth = 1920, FrontHeight = 1080;
     private static readonly PixelRegion Interior = new(10,10,280,90,0);
@@ -23,7 +24,7 @@ public sealed record UiBannerArtRule(string Sprite, string SourceRgbaSha256, str
 
     internal void Validate()
     {
-        if (!(Placement == null ? IsBanner(Sprite) :
+        if (!(Placement == null ? !VariantFolder && IsBanner(Sprite) :
               UiBannerCatalog.IsGachaFront(Sprite) && Placement is "left" or "left-high" or "middle" or "lower") ||
             string.IsNullOrWhiteSpace(Title) || Title.Length > 36 ||
             Title.Any(c => char.IsControl(c) || c is '<' or '>' or '\u2028' or '\u2029'))

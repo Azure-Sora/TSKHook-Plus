@@ -1,19 +1,28 @@
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using BepInEx;
 
 namespace TSKHook;
 
 internal static class UiTextCaptureService
 {
-    private static readonly ConcurrentDictionary<string, byte> Seen = new();
-    private static readonly ConcurrentQueue<CaptureRecord> Pending = new();
+    private readonly record struct Key(ulong A, ulong B, ulong C, ulong D);
+    // The history is immutable once published. Observations during startup
+    // are rechecked against it at flush time, before opening the file for append.
+    private static Task<HashSet<Key>> history;
+    private static readonly HashSet<Key> Seen = new(); // under LifecycleLock
+    private static readonly ArrayBufferWriter<byte> LiveKey = new(512);
+    private static readonly ConcurrentQueue<(Key Key,CaptureRecord Record)> Pending = new();
     private static readonly object FlushLock = new();
     private static readonly object LifecycleLock = new();
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -41,7 +50,7 @@ internal static class UiTextCaptureService
             flushTimer = null;
             if (!TSKConfig.UiCaptureEnabled)
             {
-                Flush();
+                Flush(waitForHistory:true);
                 return;
             }
             if (Volatile.Read(ref initialized) == 0)
@@ -50,7 +59,7 @@ internal static class UiTextCaptureService
                 outputFile = Path.Combine(outputDirectory, "ui_texts_v2.jsonl");
                 Directory.CreateDirectory(outputDirectory);
                 RepairIncompleteTail();
-                LoadExistingKeys();
+                history = Task.Run(LoadExistingKeys);
                 Volatile.Write(ref initialized, 1);
             }
             var period = TimeSpan.FromSeconds(Math.Max(1, TSKConfig.UiCaptureFlushSeconds));
@@ -61,6 +70,30 @@ internal static class UiTextCaptureService
     internal static void Observe(string apiName, string formattedResponse)
     {
         lock (LifecycleLock) ObserveCore(apiName, formattedResponse);
+    }
+
+    // When translations are active the translator is already visiting the
+    // original fields. Do not parse a second document or keep the response.
+    internal static UiSourceObserver BeginResponse()
+    {
+        if (!TSKConfig.UiCaptureEnabled || Volatile.Read(ref initialized) == 0 ||
+            Volatile.Read(ref shuttingDown) != 0) return null;
+        Interlocked.Increment(ref observedResponses);
+        return RecordOriginal;
+    }
+    private static void RecordOriginal(string apiName,string path,string source,
+        IReadOnlyDictionary<string,string> context,string hash)
+    {
+        try
+        {
+            lock (LifecycleLock)
+                if (TSKConfig.UiCaptureEnabled && shuttingDown == 0) AddRecord(apiName,path,source,context,hash);
+        }
+        catch (Exception exception)
+        {
+            if (Interlocked.Increment(ref parseErrorCount) <= 5)
+                Plugin.Global.Log.LogWarning($"[UI Capture] Could not record a label from {apiName}: {exception.Message}");
+        }
     }
 
     private static void ObserveCore(string apiName, string formattedResponse)
@@ -113,7 +146,7 @@ internal static class UiTextCaptureService
 
         flushTimer?.Dispose();
         flushTimer = null;
-        Flush();
+        Flush(waitForHistory:true);
 
         if (Volatile.Read(ref initialized) != 0 && TSKConfig.UiCaptureEnabled)
         {
@@ -147,50 +180,57 @@ internal static class UiTextCaptureService
                 var source = element.GetString();
                 if (CaptureTextFilter.ShouldCapture(path, source))
                 {
-                    AddRecord(apiName, path, source, inheritedContext);
+                    AddRecord(apiName, path, source, inheritedContext,UiJsonTranslator.Sha256(source));
                 }
                 break;
         }
     }
 
     private static void AddRecord(string apiName, string path, string source,
-        IReadOnlyDictionary<string, string> context)
+        IReadOnlyDictionary<string, string> context,string sourceHash)
     {
-        var sourceHash = Sha256(source);
-        var key = BuildKey(apiName, path, sourceHash, context);
-        if (!Seen.TryAdd(key, 0))
+        var sorted = context.Count == 0 ? null : ToSortedDictionary(context);
+        var key = BuildKey(apiName, path, sourceHash, sorted, LiveKey);
+        if (history.IsCompletedSuccessfully && history.Result.Contains(key) || !Seen.Add(key))
         {
             return;
         }
 
-        Pending.Enqueue(new CaptureRecord
+        Pending.Enqueue((key,new CaptureRecord
         {
             SchemaVersion = 2,
             ApiName = apiName,
             Path = path,
-            Context = context.Count == 0
-                ? null
-                : ToSortedDictionary(context),
+            Context = sorted,
             Source = source,
             SourceHash = sourceHash,
             FirstSeenUtc = DateTime.UtcNow.ToString("O")
-        });
-        Interlocked.Increment(ref capturedTexts);
+        }));
     }
 
-    private static string BuildKey(string apiName, string path, string sourceHash,
-        IReadOnlyDictionary<string, string> context)
+    // Fields have explicit lengths and context keys use ordinal order. The
+    // historical file may have a different JSON property order or escaping.
+    private static Key BuildKey(string apiName, string path, string sourceHash,
+        SortedDictionary<string,string> context, ArrayBufferWriter<byte> buffer)
     {
-        var builder = new StringBuilder(apiName)
-            .Append('\u001f').Append(path)
-            .Append('\u001f').Append(sourceHash);
-
-        foreach (var pair in ToSortedDictionary(context))
+        static void Add(ArrayBufferWriter<byte> writer,string value)
         {
-            builder.Append('\u001f').Append(pair.Key).Append('=').Append(pair.Value);
+            value ??= "";
+            var span = writer.GetSpan(checked(4 + Encoding.UTF8.GetMaxByteCount(value.Length)));
+            int count = Encoding.UTF8.GetBytes(value.AsSpan(),span[4..]);
+            BinaryPrimitives.WriteInt32LittleEndian(span,count);
+            writer.Advance(count + 4);
         }
-
-        return builder.ToString();
+        buffer.Clear();
+        Add(buffer,apiName);
+        Add(buffer,path);
+        Add(buffer,sourceHash);
+        if (context != null)
+            foreach (var pair in context) { Add(buffer,pair.Key); Add(buffer,pair.Value); }
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(buffer.WrittenSpan,hash);
+        return new(BinaryPrimitives.ReadUInt64LittleEndian(hash),BinaryPrimitives.ReadUInt64LittleEndian(hash[8..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(hash[16..]),BinaryPrimitives.ReadUInt64LittleEndian(hash[24..]));
     }
 
     private static SortedDictionary<string, string> ToSortedDictionary(
@@ -205,13 +245,7 @@ internal static class UiTextCaptureService
         return result;
     }
 
-    private static string Sha256(string value)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value));
-        return Convert.ToHexString(bytes).ToLowerInvariant();
-    }
-
-    private static void Flush()
+    private static void Flush(bool waitForHistory = false)
     {
         if (Pending.IsEmpty || string.IsNullOrEmpty(outputFile))
         {
@@ -225,13 +259,15 @@ internal static class UiTextCaptureService
                 return;
             }
 
-            var records = new List<CaptureRecord>();
+            if (!waitForHistory && !history.IsCompleted) return;
+            var records = new List<(Key Key,CaptureRecord Record)>();
             try
             {
+                var previous = history.GetAwaiter().GetResult();
                 Directory.CreateDirectory(outputDirectory);
                 while (Pending.TryDequeue(out var record))
                 {
-                    records.Add(record);
+                    if (!previous.Contains(record.Key)) records.Add(record);
                 }
 
                 if (records.Count > 0)
@@ -239,7 +275,7 @@ internal static class UiTextCaptureService
                     var lines = new List<string>(records.Count);
                     foreach (var record in records)
                     {
-                        lines.Add(JsonSerializer.Serialize(record, JsonOptions));
+                        lines.Add(JsonSerializer.Serialize(record.Record, JsonOptions));
                     }
 
                     using var file = new FileStream(outputFile, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
@@ -256,6 +292,7 @@ internal static class UiTextCaptureService
                         file.SetLength(originalLength);
                         throw;
                     }
+                    Interlocked.Add(ref capturedTexts,lines.Count);
                     Plugin.Global.Log.LogInfo($"[UI Capture] Saved {lines.Count} new texts.");
                 }
             }
@@ -271,40 +308,47 @@ internal static class UiTextCaptureService
         }
     }
 
-    private static void LoadExistingKeys()
+    private sealed class HistoryRecord
     {
-        if (!File.Exists(outputFile))
-        {
-            return;
-        }
+        public string ApiName { get; set; }
+        public string Path { get; set; }
+        public Dictionary<string,string> Context { get; set; }
+        public string SourceHash { get; set; }
+    }
 
+    private static HashSet<Key> LoadExistingKeys()
+    {
+        var keys = new HashSet<Key>();
+        if (!File.Exists(outputFile)) return keys;
+        var watch = Stopwatch.StartNew();
+        var buffer = new ArrayBufferWriter<byte>(512);
+        int invalid = 0;
         try
         {
+            keys.EnsureCapacity((int)Math.Min(262144,new FileInfo(outputFile).Length / 560));
             foreach (var line in File.ReadLines(outputFile))
             {
-                if (string.IsNullOrWhiteSpace(line))
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
                 {
-                    continue;
+                    // No need to materialize previous source texts, dates or extra metadata.
+                    var record = JsonSerializer.Deserialize<HistoryRecord>(line,JsonOptions);
+                    if (record == null || string.IsNullOrEmpty(record.ApiName) || string.IsNullOrEmpty(record.Path) ||
+                        string.IsNullOrEmpty(record.SourceHash))
+                    { invalid++; continue; }
+                    var sorted = record.Context?.Count > 0 ? ToSortedDictionary(record.Context) : null;
+                    keys.Add(BuildKey(record.ApiName,record.Path,record.SourceHash,sorted,buffer));
                 }
-
-                var record = JsonSerializer.Deserialize<CaptureRecord>(line, JsonOptions);
-                if (record == null || string.IsNullOrEmpty(record.ApiName) || string.IsNullOrEmpty(record.Path) ||
-                    string.IsNullOrEmpty(record.SourceHash))
-                {
-                    continue;
-                }
-
-                IReadOnlyDictionary<string, string> context = record.Context ??
-                    (IReadOnlyDictionary<string, string>)new Dictionary<string, string>();
-                Seen.TryAdd(BuildKey(record.ApiName, record.Path, record.SourceHash, context), 0);
+                catch (JsonException) { invalid++; }
             }
-
-            Plugin.Global.Log.LogInfo($"[UI Capture] Loaded {Seen.Count} existing capture keys.");
+            if (invalid > 0) Plugin.Global.Log.LogWarning($"[UI Capture] Skipped {invalid} invalid historical records.");
+            Plugin.Global.Log.LogInfo($"[UI Capture] Loaded {keys.Count} existing capture keys in background ({watch.ElapsedMilliseconds} ms).");
         }
         catch (Exception exception)
         {
             Plugin.Global.Log.LogWarning($"[UI Capture] Could not read existing capture file: {exception.Message}");
         }
+        return keys;
     }
 
     private static void RepairIncompleteTail()

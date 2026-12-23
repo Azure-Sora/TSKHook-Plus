@@ -6,9 +6,11 @@ public static class CaptureTextFilter
 {
     public static bool ShouldCapture(string path, string value)
     {
-        return !string.IsNullOrWhiteSpace(value) && !IsSensitivePath(path) &&
-            (ContainsJapaneseText(value) || IsEnglishTitle(path,value));
+        return !IsSensitivePath(path) && IsCandidate(path,value);
     }
+
+    internal static bool IsCandidate(string path,string value) => !string.IsNullOrWhiteSpace(value) &&
+        (ContainsJapaneseText(value) || IsEnglishTitle(path,value));
 
     // Event titles such as "Enjoy with everyone!" can be entirely in English.
     // Limit this exception to structured list titles, never generic TMP/UI text.
@@ -41,6 +43,7 @@ public static class CaptureTextFilter
         var normalized = path.ToLowerInvariant();
         return normalized.StartsWith("$.user_data", StringComparison.Ordinal) ||
                normalized.Contains(".user_data.", StringComparison.Ordinal) ||
+               normalized.Contains(".user_data[]", StringComparison.Ordinal) ||
                normalized.EndsWith(".user_nm", StringComparison.Ordinal) ||
                normalized.EndsWith(".user_name", StringComparison.Ordinal) ||
                normalized.EndsWith(".player_name", StringComparison.Ordinal) ||
