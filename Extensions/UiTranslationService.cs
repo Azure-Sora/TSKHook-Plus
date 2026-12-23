@@ -12,6 +12,10 @@ internal static class UiTranslationService
     private static readonly ConcurrentDictionary<string, byte> LoggedApis = new(StringComparer.Ordinal);
     private static UiTranslationIndex translations = UiTranslationIndex.Empty;
     private static readonly UiBannerCatalog[] Banners = new UiBannerCatalog[Enum.GetValues<UiBannerKind>().Length];
+    private static readonly UiListTitles[] ListTitles = new UiListTitles[Enum.GetValues<UiListKind>().Length];
+    private static readonly Action<UiListTitles> PublishTitles = titles =>
+        Volatile.Write(ref ListTitles[(int)titles.Kind],titles);
+    internal static UiListTitles CurrentTitles(UiListKind kind) => Volatile.Read(ref ListTitles[(int)kind]);
     private static int bannerRevision;
     internal static int BannerRevision => Volatile.Read(ref bannerRevision);
     internal static UiBannerCatalog HomeBanners => Volatile.Read(ref Banners[(int)UiBannerKind.Home]);
@@ -82,7 +86,7 @@ internal static class UiTranslationService
             {
                 if (!UiJsonTranslator.TryTranslate(apiName, formattedResponse, snapshot,
                         out var result, out replacements, out hashFallbacks, TSKConfig.Settings.Script.Value,
-                        PublishBanners, UiTextCaptureService.BeginResponse()))
+                        PublishBanners, UiTextCaptureService.BeginResponse(), PublishTitles))
                 {
                     return formattedResponse;
                 }

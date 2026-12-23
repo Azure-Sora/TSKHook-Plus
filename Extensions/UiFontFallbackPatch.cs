@@ -94,6 +94,40 @@ internal static class UiFontFallbackPatch
         return state;
     }
 
+    // A value can be an existing response translation, not the source
+    // assigned by the game. Resolve it once, and only inside its own list.
+    private static bool Resolve(TMP_Text text,string current,out string output)
+    {
+        var state = State(text);
+        var source = state.NeedsSource(current) && current is { Length: > 0 and <= UiListTitles.MaximumLength }
+            ? RecoverTitle(text,current) : null;
+        return state.Resolve(current,UiTranslationService.RenderedRevision,TextEnabled,
+            TSKConfig.Settings.Script.Value,Translate,out output,source);
+    }
+
+    private static string RecoverTitle(TMP_Text text,string current)
+    {
+        // Probe the small managed tables before crossing the IL2CPP boundary.
+        for (var i=0; i<=(int)UiListKind.Exchange; i++)
+        {
+            var titles = UiTranslationService.CurrentTitles((UiListKind)i);
+            if (titles == null || !titles.TryRecover(current,out var name,out var source) ||
+                text.gameObject.name != name) continue;
+            var (ancestor,levels) = name switch
+            {
+                "Detail" => ("QuestListView(Clone)",8),
+                "ChapterTitleText" => ("QuestListView(Clone)",5),
+                "missionName" => ("MissionListView",4),
+                "ProductNameValueText" => ("ProductListView",5),
+                _ => (null,0)
+            };
+            var parent = text.transform;
+            for (var j=0; j<levels && parent != null; j++) parent = parent.parent;
+            if (parent != null && parent.gameObject.name == ancestor) return source;
+        }
+        return null;
+    }
+
     internal static void Update()
     {
         RefreshSample();
@@ -184,7 +218,7 @@ internal static class UiFontFallbackPatch
         if (writing || __instance == null || value?.Length > 4096) return;
         try
         {
-            if (State(__instance).Resolve(value,UiTranslationService.RenderedRevision,TextEnabled,TSKConfig.Settings.Script.Value,Translate,out var translated)) value = translated;
+            if (Resolve(__instance,value,out var translated)) value = translated;
         }
         catch (Exception e) { if (Interlocked.Increment(ref errorCount) <= 5) Plugin.Global.Log.LogWarning("[UI Translation] Text fallback: " + e.Message); }
     }
@@ -224,7 +258,7 @@ internal static class UiFontFallbackPatch
             if (current is "ヘルプ" or "帮助" or "幫助")
                 UiHandbookService.ObserveTitle(text);
             if (current?.Length > 4096) return;
-            if (!State(text).Resolve(current,UiTranslationService.RenderedRevision,TextEnabled,TSKConfig.Settings.Script.Value,Translate,out var value)) return;
+            if (!Resolve(text,current,out var value)) return;
             writing = true;
             text.text = value;
         }

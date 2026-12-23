@@ -197,11 +197,12 @@ foreach (var variant in variantCases)
 }
 
 var staticUiAssertions = StaticUiRuntimeTests.Run(failures);
+var listAssertions = ListTitleTests.Run(failures);
 if (failures.Count == 0)
 {
     RunStructuredLookupBenchmark();
     RunRenderedLookupBenchmark();
-    Console.WriteLine($"PASS: 27 legacy and {staticUiAssertions} static UI runtime translation assertions");
+    Console.WriteLine($"PASS: 27 legacy, {staticUiAssertions} static UI and {listAssertions} list refresh assertions");
     return 0;
 }
 

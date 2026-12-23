@@ -96,6 +96,10 @@ public sealed class UiTranslationIndex
 
     public int AmbiguousSourceHashCount { get; }
 
+    internal bool CanRecoverRenderedSource(string hash, string translation) =>
+        renderedBySourceHash.TryGetValue(hash,out var entry) && entry.Translation == translation &&
+        !TranslationProtection.IsProtectedSourceHash(hash);
+
     public bool TryGetRenderedText(string source, out string translation)
     {
         translation = null;
