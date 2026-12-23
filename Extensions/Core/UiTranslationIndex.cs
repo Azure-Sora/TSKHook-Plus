@@ -30,7 +30,7 @@ public sealed class UiTranslationIndex
             {
                 HandbookCount++;
                 if (!row.RenderedOnly || row.SourceTemplate != null || key != HandbookPrefix + row.SourceHash ||
-                    !RuntimeAsset.IsSha256(row.SourceHash) || row.Translation is not { Length: > 0 and <= 4096 } ||
+                    !RuntimeAsset.IsSha256(row.SourceHash) || row.Translation is not { Length: > 0 and <= UiHandbook.MaxBody } ||
                     row.Translation.Contains('\0') || HandbookCount > 5000)
                     throw new InvalidDataException("Invalid handbook entry.");
                 continue;

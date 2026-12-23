@@ -40,6 +40,30 @@ var translationIndex = new UiTranslationIndex(translations);
         }
         catch (InvalidDataException) { }
     }
+    void AddHelp(string original,string chinese)
+    {
+        var h=UiJsonTranslator.Sha256(original);
+        rules[UiTranslationIndex.HandbookPrefix+h]=new(h,chinese,true);
+    }
+    AddHelp("星騎士","星骑士"); AddHelp("装備","装备"); AddHelp("LV強化","等级强化");
+    AddHelp(UiHandbook.ArticleSource("星騎士","LV強化"),"使用药剂");
+    AddHelp(UiHandbook.ArticleSource("装備","LV強化"),"使用魔法锤\n</script>");
+    var toc=UiHandbook.ReadMenu(JsonSerializer.Serialize(new[]{
+        new[]{"","星騎士"},new[]{"星騎士","LV強化"},new[]{"","装備"},new[]{"装備","LV強化"},new[]{"装備","新規"}
+    }));
+    var labels=UiLocalLabels.Parse(Encoding.UTF8.GetBytes("{\"等级强化\":\"提升等级\"}"));
+    var payload=UiHandbook.Payload(toc,new(rules),labels,ChineseScript.Original,out var topics,out var headings);
+    using var parsed=JsonDocument.Parse(payload);
+    var local=parsed.RootElement[0];
+    Assert(headings==4 && topics==2 && local[1][2].GetString()=="提升等级" && local[3][2].GetString()=="提升等级" &&
+        local[1][3].GetString()=="使用药剂" && local[3][3].GetString()=="使用魔法锤\n</script>" &&
+        !payload.Contains('<'),"article scope, missing topic, personal labels and data encoding",failures);
+    foreach (var invalid in new[] { "[]","[[\"x\",\"a\"]]","[[\"\",\"x\"],[\"x\",\"a\"],[\"x\",\"a\"]]",
+        "[[\"\",\"x\"],[\"y\",\"a\"]]","[[\"\",\"x\\ny\"]]","[null]" })
+    {
+        try { UiHandbook.ReadMenu(invalid); Assert(false,"unknown or duplicate hierarchy accepted",failures); }
+        catch (InvalidDataException) { }
+    }
 }
 
 var json = "{\"result\":{\"skill_list\":[" +
