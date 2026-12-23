@@ -17,6 +17,7 @@ internal static class StaticUiRuntimeTests
         var index = new UiTranslationIndex(new Dictionary<string, UiRuntimeTranslation>
         {
             ["static-ui:menu"] = new(UiJsonTranslator.Sha256(menu), "菜单", true),
+            ["static-ui:remaining"] = new(UiJsonTranslator.Sha256("残り{0}回"), "剩余{0}次", true, "残り{0}回"),
             ["static-ui:recovery"] = new(UiJsonTranslator.Sha256("スタミナが {0} 回復します。必要数: {1} 個"),
                 "恢复 {0} 点体力。需要: {1} 个", true, "スタミナが {0} 回復します。必要数: {1} 個"),
             ["static-ui:date"] = new(UiJsonTranslator.Sha256("{0}まで"), "截至{0}", true, "{0}まで"),
@@ -65,6 +66,29 @@ internal static class StaticUiRuntimeTests
         });
         Check(!collision.TryGetRenderedText("1日後2回", out _), "a leading literal digit and placeholder must collide");
         Check(collision.TryGetRenderedText("2日後3回", out output) && output == "2日后3次", "other days remain unambiguous");
+        UiLocalLabels Labels(string text) => UiLocalLabels.Parse(System.Text.Encoding.UTF8.GetBytes(text));
+        var labels = Labels("{\"菜单\":\"主菜单\",\"主菜单\":\"不应连锁\",\"残り７回\":\"尚有７次\",\"未設定\":\"未设置\"}");
+        var local = new RenderedTextCache(index, labels: labels);
+        Check(local.TryTranslate(" メニュー\n",0,out output,out _) && output==" 主菜单\n",
+            "local display correction after package lookup preserves whitespace");
+        Check(local.TryTranslate("菜单",0,out output,out _) && output=="主菜单","a Chinese input is corrected just once");
+        Check(local.TryTranslate("残り７回",0,out output,out _) && output=="尚有７次","exact override beats a numeric template");
+        Check(local.TryTranslate("残り８回",0,out output,out _) && output=="剩余８次","other template matches unaffected");
+        Check(local.TryTranslate("未設定",ChineseScript.Traditional,out output,out _) && output=="未設置","local additions follow script setting");
+        Check(!local.TryTranslate("名前は未設定",0,out _,out _),"local corrections never rewrite substrings");
+        Check(new RenderedTextCache(UiTranslationIndex.Empty, labels: labels).TryTranslate("未設定",0,out _,out _),
+            "personal labels work without a downloaded package");
+        Check(new RenderedTextCache(index, labels: Labels("{}")).TryTranslate("メニュー",0,out output,out _) && output=="菜单",
+            "saving an empty dictionary restores package text");
+        Check(index.TryGetRenderedText("メニュー",out output) && output=="菜单","local corrections cannot change the base index");
+        Reject(() => Labels("{\" 挑戦回数 \":\"次数\"}"),"personal labels cannot override protected controls");
+        Reject(() => Labels("{\"数値10％\":\"数值20％\"}"),"personal labels cannot alter quantities");
+        Reject(() => Labels("{\"効果＋1\":\"效果-1\"}"),"personal labels cannot invert signs");
+        Reject(() => Labels("{\"限定\":\"出售\",\" 限定\":\"活动\"}"),"normalized duplicate keys rejected");
+        Reject(() => Labels("{\"内容\":\"<b>标题</b>\"}"),"personal labels do not inject markup");
+        Reject(() => Labels("{\"名前\":\" \"}"),"empty correction rejected");
+        Reject(() => Labels("{\"条件\":false}"),"non-string correction rejected");
+        Reject(() => UiLocalLabels.Parse(new byte[UiLocalLabels.MaxBytes+1]),"oversize correction file rejected");
         var file = Path.GetTempFileName();
         try
         {
