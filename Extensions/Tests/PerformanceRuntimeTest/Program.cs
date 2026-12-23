@@ -6,6 +6,54 @@ using TSKHook;
 
 var checks = 0;
 void Check(bool value,string message) { checks++; if (!value) throw new Exception(message); }
+int skipped = 0, fallbackLoads = 0;
+string Broken() => throw new InvalidDataException();
+string Bundled() { fallbackLoads++; return "bundled"; }
+void Skipped(Exception _) => skipped++;
+Check(UiResourceLoader.Select<string>(() => "preview",Broken,Bundled,true,Skipped) == "preview" &&
+    skipped == 0 && fallbackLoads == 0,"startup does not load other channels before preview");
+Check(UiResourceLoader.Select<string>(Broken,() => "installed",Bundled,true,Skipped) == "installed" &&
+    skipped == 1 && fallbackLoads == 0,"broken preview falls back to installed package at startup");
+Check(UiResourceLoader.Select<string>(Broken,Broken,Bundled,true,Skipped) == "bundled" &&
+    skipped == 3 && fallbackLoads == 1,"bundled resource is the last startup fallback");
+Check(UiResourceLoader.Select<string>(null,() => null,Bundled,false,Skipped) == "bundled",
+    "without a managed package the local resource is still valid");
+try { UiResourceLoader.Select<string>(Broken,() => "installed",Bundled,false,Skipped); Check(false,"broken hot reload accepted"); }
+catch (InvalidDataException) { Check(skipped == 3 && fallbackLoads == 2,"broken hot reload cannot publish a fallback"); }
+
+var titleHash = UiJsonTranslator.Sha256("星の物語");
+var banners = new UiTranslationIndex(new Dictionary<string,UiRuntimeTranslation>
+{
+    ["misc:StoryEventList:quest_id=12:quest_name"] = new(titleHash,"星之物语"),
+    ["unrelated"] = new(titleHash,"其他名字"),
+    ["gacha"] = new(UiJsonTranslator.Sha256("限定ガチャ"),"限定招募")
+});
+const string storyPayload = """
+{"result":{"event_list":[{"quest_id":12,"banner_id":2041,"quest_name":"星の物語"},
+                         {"quest_id":13,"banner_id":2042,"quest_name":"星の物語"},
+                         {"quest_id":14,"banner_id":2042,"quest_name":"限定ガチャ"},
+                         {"quest_id":15,"banner_id":2043,"quest_name":"未翻訳"}]}}
+""";
+UiBannerCatalog published = null;
+UiJsonTranslator.TryTranslate("StoryEventList",storyPayload,banners,out _,out _,out _,publishBanners: result => published = result);
+Check(published.Events && published.Resolve("m_event_2041",banners,0) == "星之物语","exact event identity beats ambiguous hash");
+Check(published.Resolve("m_event_2041",banners,ChineseScript.Traditional) == "星之物語","banner follows script settings");
+Check(published.Resolve("m_event_2042",banners,0) == null,"same art and different titles cannot select a label");
+Check(published.Resolve("m_event_2043",banners,0) == null,"unknown event does not cover artwork");
+Check(published.Resolve("m_event_2041",UiTranslationIndex.Empty,0) == null,"hot reload never reuses removed title");
+const string gachaPayload = """
+{"result":{"gacha_list":[{"banner_id":"m_gacha_0001","gacha_name":"限定ガチャ"},
+                         {"banner_id":"m_common_gacha_0002","gacha_name":"限定ガチャ"},
+                         {"banner_id":"m_event_2041","gacha_name":"限定ガチャ"}]}}
+""";
+UiJsonTranslator.TryTranslate("GachaList",gachaPayload,banners,out _,out _,out _,publishBanners: result => published = result);
+Check(!published.Events && published.Resolve("m_gacha_0001",banners,0) == "限定招募" &&
+    published.Resolve("m_common_gacha_0002",banners,0) == "限定招募","gacha IDs keep leading zeros");
+Check(published.Resolve("m_event_2041",banners,0) == null && !UiBannerCatalog.Accepts("m_gacha_0001_clone",false),
+    "caption rules reject unrelated sprites and suffixes");
+UiJsonTranslator.TryTranslate("HomeData",gachaPayload,banners,out _,out _,out _,publishBanners: _ => throw new Exception("Unrelated API replaced banner titles"));
+UiJsonTranslator.TryTranslate("GachaList","{}",banners,out _,out _,out _,publishBanners: result => published = result);
+Check(published.Resolve("m_gacha_0001",banners,0) == null,"new empty response drops preceding list");
 UiTranslationIndex Index(string value) => new(new Dictionary<string,UiRuntimeTranslation>
 {
     ["menu"] = new(UiJsonTranslator.Sha256("メニュー"),value,true),
@@ -20,6 +68,18 @@ Check(!cache.TryTranslate("未知の語",ChineseScript.Original,out _,out hit) &
 Check(!cache.TryTranslate("未知の語",ChineseScript.Original,out _,out hit) && hit,"negative cache");
 Check(cache.TryTranslate("メニュー",ChineseScript.Traditional,out value,out hit) && value == "菜單" && !hit,"script is part of cache identity");
 Check(!cache.TryTranslate("挑戦回数",ChineseScript.Original,out _,out _),"control identifier remains protected");
+Check(!cache.TryTranslate(" 挑戦回数\n",ChineseScript.Original,out _,out _),"padded control identifier remains protected");
+Check(cache.TryTranslate("　メニュー\r\n",ChineseScript.Original,out value,out _) && value == "　菜单\r\n","preserve TMP padding around an exact label");
+var padded = new UiTranslationIndex(new Dictionary<string,UiRuntimeTranslation>
+{
+    ["short"] = new(UiJsonTranslator.Sha256("メニュー"),"菜单",true),
+    ["explicit"] = new(UiJsonTranslator.Sha256("メニュー\n"),"主菜单\n",true),
+    ["a"] = new(UiJsonTranslator.Sha256("メニュー "), "入口",true),
+    ["b"] = new(UiJsonTranslator.Sha256("メニュー "), "目录",true)
+});
+Check(padded.TryGetRenderedText("メニュー\n",out value) && value == "主菜单\n","authored padded text wins");
+Check(!padded.TryGetRenderedText("メニュー ",out _),"ambiguous padded rows never fall back");
+Check(!padded.TryGetRenderedText("主メニュー\n",out _),"never translate a substring inside a padded label");
 for (var i = 0; i < 100; i++) cache.TryTranslate("残り"+i+"回",ChineseScript.Original,out _,out _);
 Check(cache.Count == 8,"dynamic text cannot grow cache beyond capacity");
 var count = cache.Count;
@@ -81,7 +141,9 @@ foreach (var degrees in new[] {0,90})
 if (args.Length >= 1)
 {
     var package = PreparedImagePackage.Load(args[0]);
-    Check(package.Pixels.Count == 72,"all current image assets decode");
+    var files = package.Manifest.Sprites.Select(x => x.File)
+        .Concat(package.Manifest.Spine.SelectMany(x => x.Regions.Select(r => r.File))).ToHashSet(StringComparer.Ordinal);
+    Check(files.Count >= 72 && files.SetEquals(package.Pixels.Keys),"all declared image assets decode exactly once");
     if (args.Length >= 2)
     {
         var oracle = JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(args[1]));

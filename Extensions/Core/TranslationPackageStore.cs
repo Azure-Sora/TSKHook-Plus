@@ -134,7 +134,9 @@ public sealed class TranslationPackageStore
         finally { gate.Release(); }
     }
 
-    public static void Verify(string path, TranslationManifest manifest)
+    public static void Verify(string path, TranslationManifest manifest) => LoadVerified(path,manifest);
+
+    public static UiTranslationIndex LoadVerified(string path, TranslationManifest manifest)
     {
         var info = new FileInfo(path);
         if (info.Length != manifest.Size) throw new InvalidDataException("Translation package size mismatch.");
@@ -142,8 +144,10 @@ public sealed class TranslationPackageStore
         using (var sha = SHA256.Create())
             if (Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant() != manifest.Sha256)
                 throw new InvalidDataException("Translation package SHA-256 mismatch.");
-        if (RuntimeAsset.Load(path).ExactCount != manifest.Entries)
+        var index = RuntimeAsset.Load(path);
+        if (index.ExactCount != manifest.Entries)
             throw new InvalidDataException("Translation package entry count mismatch.");
+        return index;
     }
 
     private void WriteState(PackageState state)

@@ -6,7 +6,21 @@ public static class CaptureTextFilter
 {
     public static bool ShouldCapture(string path, string value)
     {
-        return !string.IsNullOrWhiteSpace(value) && !IsSensitivePath(path) && ContainsJapaneseText(value);
+        return !string.IsNullOrWhiteSpace(value) && !IsSensitivePath(path) &&
+            (ContainsJapaneseText(value) || IsEnglishTitle(path,value));
+    }
+
+    // Event titles such as "Enjoy with everyone!" can be entirely in English.
+    // Limit this exception to structured list titles, never generic TMP/UI text.
+    private static bool IsEnglishTitle(string path,string value)
+    {
+        if (path is not ("$.result.event_list[].quest_name" or "$.result.gacha_list[].gacha_name" or
+            "$.result.event_list[].scenario_list[].scenario_name" or "$.result.unit_list[].scenario_list[].scenario_name") ||
+            value.Length > 256 || value.IndexOfAny(new[] { '_', '/', '\\', '<', '>', '@' }) >= 0) return false;
+        var letters = 0;
+        foreach (var character in value)
+            if (character is >= 'A' and <= 'Z' or >= 'a' and <= 'z' && ++letters >= 3) return true;
+        return false;
     }
 
     private static bool ContainsJapaneseText(string value)

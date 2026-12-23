@@ -12,7 +12,7 @@ public static class UiJsonTranslator
     public static bool TryTranslate(string apiName, string json,
         UiTranslationIndex translations,
         out string translatedJson, out int replacementCount, out int hashFallbackCount,
-        ChineseScript script = ChineseScript.Original)
+        ChineseScript script = ChineseScript.Original, Action<UiBannerCatalog> publishBanners = null)
     {
         translatedJson = json;
         replacementCount = 0;
@@ -31,6 +31,8 @@ public static class UiJsonTranslator
                 ref replacementCount, ref hashFallbackCount, script);
         }
 
+        if (publishBanners != null && UiBannerCatalog.Read(apiName,document.RootElement) is { } catalog)
+            publishBanners(catalog);
         if (replacementCount == 0)
         {
             return false;

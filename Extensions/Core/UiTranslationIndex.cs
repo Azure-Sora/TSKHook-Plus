@@ -11,14 +11,15 @@ public sealed class UiTranslationIndex
     private readonly IReadOnlyDictionary<string, UiRuntimeTranslation> exact;
     private readonly IReadOnlyDictionary<string, UiRuntimeTranslation> uniqueBySourceHash;
     private readonly IReadOnlyDictionary<string, UiRuntimeTranslation> renderedBySourceHash;
+    private readonly HashSet<string> ambiguousRendered;
     private readonly UiTextFormatPattern[] renderedPatterns;
 
     public UiTranslationIndex(IReadOnlyDictionary<string, UiRuntimeTranslation> translations)
     {
         exact = translations ?? new Dictionary<string, UiRuntimeTranslation>(StringComparer.Ordinal);
 
-        uniqueBySourceHash = BuildUnique(exact.Values, false, out var ambiguousCount);
-        renderedBySourceHash = BuildUnique(exact.Values, true, out _);
+        uniqueBySourceHash = BuildUnique(exact.Values, false, out var ambiguous);
+        renderedBySourceHash = BuildUnique(exact.Values, true, out ambiguousRendered);
         var patterns = new List<UiTextFormatPattern>();
         foreach (var row in exact.Values)
         {
@@ -28,14 +29,14 @@ public sealed class UiTranslationIndex
             if (patterns.Count > 64) throw new ArgumentException("At most 64 rendered templates are supported.");
         }
         renderedPatterns = patterns.ToArray();
-        AmbiguousSourceHashCount = ambiguousCount;
+        AmbiguousSourceHashCount = ambiguous.Count;
     }
 
     private static Dictionary<string, UiRuntimeTranslation> BuildUnique(
-        IEnumerable<UiRuntimeTranslation> rows, bool rendered, out int ambiguousCount)
+        IEnumerable<UiRuntimeTranslation> rows, bool rendered, out HashSet<string> ambiguous)
     {
         var unique = new Dictionary<string, UiRuntimeTranslation>(StringComparer.Ordinal);
-        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        ambiguous = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in rows)
         {
             if (entry.SourceTemplate != null || (!rendered && entry.RenderedOnly) ||
@@ -57,7 +58,6 @@ public sealed class UiTranslationIndex
             }
         }
 
-        ambiguousCount = ambiguous.Count;
         return unique;
     }
 
@@ -70,8 +70,12 @@ public sealed class UiTranslationIndex
     public bool TryGetRenderedText(string source, out string translation)
     {
         translation = null;
-        if (TranslationProtection.IsProtectedSource(source)) return false;
-        if (renderedBySourceHash.TryGetValue(UiJsonTranslator.Sha256(source), out var exactRow))
+        if (string.IsNullOrWhiteSpace(source)) return false;
+        var label = source.Trim();
+        if (TranslationProtection.IsProtectedSource(label)) return false;
+        var hash = UiJsonTranslator.Sha256(source);
+        if (ambiguousRendered.Contains(hash)) return false;
+        if (renderedBySourceHash.TryGetValue(hash, out var exactRow))
         {
             translation = exactRow.Translation;
             return !string.IsNullOrWhiteSpace(translation);
@@ -81,6 +85,15 @@ public sealed class UiTranslationIndex
             if (!pattern.TryTranslate(source, out var candidate)) continue;
             if (translation != null && translation != candidate) { translation = null; return false; }
             translation = candidate;
+        }
+        // Some TMP buttons pad the same label with a trailing line break in the
+        // sort dialog. Only fall back to a unique complete label, never substrings.
+        if (translation == null && label.Length != source.Length &&
+            renderedBySourceHash.TryGetValue(UiJsonTranslator.Sha256(label), out var row) &&
+            !string.IsNullOrWhiteSpace(row.Translation))
+        {
+            var start = source.Length - source.TrimStart().Length;
+            translation = source[..start] + row.Translation + source[(start + label.Length)..];
         }
         return translation != null;
     }

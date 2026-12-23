@@ -10,8 +10,8 @@ public sealed class UiImageManifest
     public List<UiSpriteRule> Sprites { get; set; } = new();
     public List<UiSpineRule> Spine { get; set; } = new();
     public bool HasSameRules(UiImageManifest other) => other != null &&
-        JsonSerializer.Serialize(Sprites) == JsonSerializer.Serialize(other.Sprites) &&
-        JsonSerializer.Serialize(Spine) == JsonSerializer.Serialize(other.Spine);
+        Sprites.SequenceEqual(other.Sprites) && Spine.Count == other.Spine.Count &&
+        Spine.Zip(other.Spine).All(pair => pair.First.SameAs(pair.Second));
     public static UiImageManifest Read(string directory)
     {
         var manifest = JsonSerializer.Deserialize<UiImageManifest>(File.ReadAllText(Path.Combine(directory, "manifest.json")),
@@ -68,7 +68,7 @@ public sealed class UiImageManifest
             throw new InvalidDataException("Image size or checksum mismatch: " + file);
     }
 }
-public sealed class UiSpriteRule
+public sealed record UiSpriteRule
 {
     public string Sprite { get; set; }
     public string File { get; set; }
@@ -82,8 +82,10 @@ public sealed class UiSpineRule
     public string Asset { get; set; }
     public string Texture { get; set; }
     public List<UiSpineRegionRule> Regions { get; set; } = new();
+    public bool SameAs(UiSpineRule other) => other != null && Asset == other.Asset && Texture == other.Texture &&
+        Regions.SequenceEqual(other.Regions);
 }
-public sealed class UiSpineRegionRule
+public sealed record UiSpineRegionRule
 {
     public string Name { get; set; }
     public string File { get; set; }

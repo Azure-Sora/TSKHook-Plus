@@ -12,7 +12,14 @@ void Reject(Action action,string message) {
  Check(rejected,message);
 }
 Check(manifest.Sprites.Count >= 38,"Missing common sprite rules");
-Check(manifest.Spine.Count == 16,"Missing large navigation/chapter cards");
+var cards = new[] { "1st_story_s", "2nd_story_s", "belong", "chara2", "charastory", "equip",
+ "eventstory", "exchange", "finis", "mainstory", "maneuvers", "purchase", "quest_event",
+ "quest_main", "search", "team" };
+foreach (var name in cards)
+ Check(manifest.Spine.Any(x=>x.Asset=="btn_"+name+"_SkeletonData"),"Missing navigation/chapter card: "+name);
+var campaign = manifest.Spine.SingleOrDefault(x=>x.Asset=="btn_campaign_SkeletonData");
+if (campaign != null)
+ Check(campaign.Regions.Select(x=>x.Name).ToHashSet().SetEquals(new[]{"cmp_ribbon","cmp_ribbon_B"}),"Missing campaign ribbon variant");
 Check(manifest.Sprites.Count(x=>x.Sprite.StartsWith("btn_exchange_"))==7,"Expected seven permanent exchange tabs");
 Check(manifest.Sprites.Count(x=>x.Sprite.StartsWith("m_gacha_"))==4,"Expected four permanent gacha tabs");
 Check(!manifest.Sprites.Any(x=>x.Sprite.StartsWith("m_event_") || x.Sprite.StartsWith("equip_") || x.Sprite.StartsWith("m_gacha_034")),"Limited banners or product art must be excluded");
@@ -25,7 +32,7 @@ try {
  foreach(var file in Directory.GetFiles(root,"*.png")) File.Copy(file,Path.Combine(temporary,Path.GetFileName(file)));
  var path=Path.Combine(temporary,"manifest.json");
  void Write()=>File.WriteAllText(path,JsonSerializer.Serialize(manifest));
- Write(); Check(UiImageManifest.Read(temporary).Spine.Count==16,"Package roundtrip failed");
+ Write(); Check(UiImageManifest.Read(temporary).HasSameRules(manifest),"Package roundtrip failed");
  var equivalent=UiImageManifest.Read(temporary);equivalent.Version="another-version";
  Check(manifest.HasSameRules(equivalent),"Version-only changes should retain live covers");
  equivalent.Sprites[0].Sha256=new string('0',64);
