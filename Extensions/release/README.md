@@ -10,9 +10,9 @@ Translation data and workbench releases live in Azure-Sora/TSKHook-UITranslation
 
 ## v1.8.0
 
-Staged from runtime source `d14ab3f`. Assembly version 1.8.0.0. SHA-256 `a6bb5baaeb619f437894f04907376ce703b65000b679e0d36d275499bb1077c9`.
+Staged from runtime source `bb28a70`. Assembly version 1.8.0.0. SHA-256 `baf18f446f429c60d67de5788136aa814732f3d1440d501a79eec5959e9641e1`.
 
-The plugin now prepares verified menu art from local resources, refreshes dictionary and image previews in the background, and supports private display edits. List titles can be refreshed in place when their sources are unambiguous. See the [Chinese guide and validation scope](../docs/ui-refresh-1.8.0.md).
+The plugin now prepares verified menu art from local resources, refreshes dictionary and image previews in the background, and supports private display edits. List titles can be refreshed in place when their sources are unambiguous. Limit-break details distinguish plain and highlighted values at the same skill level. See the [Chinese guide and validation scope](../docs/ui-refresh-1.8.0.md).
 
 ## v1.7.2
 
