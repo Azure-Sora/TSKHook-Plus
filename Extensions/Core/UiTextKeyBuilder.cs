@@ -34,6 +34,9 @@ public static class UiTextKeyBuilder
             (apiName == "SpecialMissionList" && path.EndsWith(".mission_tab_list[].tab_name", StringComparison.Ordinal)) ||
             (apiName == "LoginBonusList" && path.EndsWith(".login_bonus_list[].bonus_name", StringComparison.Ordinal)) ||
             (apiName == "ShopList" && path.EndsWith(".shop_list[].banner_text", StringComparison.Ordinal)) ||
+            // The same limit-break level can be shown as plain text or with a
+            // highlighted delta. The shared skill ID (-1) is not a layout ID.
+            (apiName == "RarityUp" && path == "$.result.unique_skill_data_list[].skill_lv_list[].detail") ||
             (context.ContainsKey("unit_id") && !path.Contains("enemy_list", StringComparison.OrdinalIgnoreCase) &&
                 field is "character_name" or "unit_name" or "character_name_kana" or "full_name") ||
             (path.Contains("sister_unit_list", StringComparison.OrdinalIgnoreCase) && path.Contains("skill", StringComparison.OrdinalIgnoreCase) && field == "skill_detail") ||

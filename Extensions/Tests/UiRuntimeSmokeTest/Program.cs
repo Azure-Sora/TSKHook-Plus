@@ -175,6 +175,7 @@ var variantCases = new[]
     (Api: "SpecialMissionList", Path: "$.result.mission_tab_list[].tab_name", Context: Context(("mission_group_id", "30")), Sources: new[] { "1日目", "2日目" }),
     (Api: "LoginBonusList", Path: "$.result.login_bonus_list[].bonus_name", Context: Context(("unit_id", "-1")), Sources: new[] { "春", "冬" }),
     (Api: "ShopList", Path: "$.result.shop_list[].banner_text", Context: Context(("shop_id", "1002")), Sources: new[] { "あと7時間", "あと2時間" }),
+    (Api: "RarityUp", Path: "$.result.unique_skill_data_list[].skill_lv_list[].detail", Context: Context(("skill_id","-1"),("lv","2")), Sources: new[] { "自身のEX消費量10％減少", "自身のEX消費量<color=#16C97B>10</color>％減少" }),
     (Api: "BossRushEventTop", Path: "$.result.stage_data[].tab_name", Context: Context(("event_id", "6016"), ("quest_id", "600016")), Sources: new[] { "チャレンジ", "ストーリー" }),
     (Api: "MainStageDetail", Path: "$.result.stage_name", Context: Context(("stage_id", "10000199")), Sources: new[] { "第65任務 一括解放ステージ", "第66任務 一括解放ステージ" }),
     (Api: "SubdueEventTop", Path: "$.result.effect_sister_unit_list[].unit_name", Context: Context(("unit_id", "1001001")), Sources: new[] { "流星の姫君", "シスター" }),
