@@ -159,6 +159,13 @@ foreach (var degrees in new[] {0,90})
     Check(atlas.Region(region).Bytes.SequenceEqual(pixels.Bytes),$"Spine patch/unpack {degrees} retains replacement geometry");
     Check(atlas.Bytes.AsSpan(0,4).SequenceEqual(new byte[] {90,90,90,90}),"non-title atlas art unchanged");
     Check(atlas.Bytes.AsSpan((2*6+1)*4,4).SequenceEqual(atlas.Bytes.AsSpan((2*6+2)*4,4)),"one-pixel edge extrusion refreshed");
+    var small = new RgbaPixels(3, 2, Enumerable.Range(0, 24).Select(i => (byte)i).ToArray());
+    var edge = new PixelRegion(0, 0, small.Width, small.Height, degrees);
+    var copy = new RgbaPixels(5, 6, new byte[5*6*4]);
+    copy.Patch(edge, small);
+    Check(copy.Region(edge).Bytes.SequenceEqual(small.Bytes) &&
+        copy.Copy(true).Region(edge, true).Bytes.SequenceEqual(small.Bytes),
+        $"asymmetric {degrees} degree region at atlas edge survives either GPU row order");
 }
 if (args.Length >= 1)
 {

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace TSKHook;
@@ -9,12 +10,16 @@ public sealed record RgbaPixels(int Width, int Height, byte[] Bytes)
     public string CanonicalHash()
     {
         var canonical = new byte[Bytes.Length];
-        for (var y = 0; y < Height; y++) for (var x = 0; x < Width; x++)
+        // Copy a whole scanline before clearing the hidden RGB of transparent
+        // pixels. The hash remains independent of the graphics backend's padding.
+        var stride = checked(Width * 4);
+        for (var y = 0; y < Height; y++)
         {
-            var source = ((Height - 1 - y) * Width + x) * 4;
-            var dest = (y * Width + x) * 4;
-            if (Bytes[source + 3] != 0) Buffer.BlockCopy(Bytes, source, canonical, dest, 3);
-            canonical[dest + 3] = Bytes[source + 3];
+            var row = canonical.AsSpan(y * stride, stride);
+            Bytes.AsSpan((Height - 1 - y) * stride, stride).CopyTo(row);
+            var rgba = MemoryMarshal.Cast<byte, uint>(row);
+            for (var x = 0; x < rgba.Length; x++)
+                if (row[x * 4 + 3] == 0) rgba[x] = 0;
         }
         return Convert.ToHexString(SHA256.HashData(canonical)).ToLowerInvariant();
     }
@@ -23,6 +28,8 @@ public sealed record RgbaPixels(int Width, int Height, byte[] Bytes)
         float pixelsPerUnit, Vector2 pivot, bool flipRows = false)
     {
         var pixels = new byte[checked(width * height * 4)];
+        var atlas = MemoryMarshal.Cast<byte, uint>(Bytes.AsSpan());
+        var output = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
         for (var t = 0; t < triangles.Length; t += 3)
         {
             var ia = triangles[t]; var ib = triangles[t + 1]; var ic = triangles[t + 2];
@@ -45,7 +52,7 @@ public sealed record RgbaPixels(int Width, int Height, byte[] Bytes)
                 var sx = Math.Clamp((int)MathF.Floor(coordinate.X*Width),0,Width-1);
                 var sy = Math.Clamp((int)MathF.Floor(coordinate.Y*Height),0,Height-1);
                 if (flipRows) sy = Height-1-sy;
-                Buffer.BlockCopy(Bytes, (sy*Width+sx)*4, pixels, (y*width+x)*4, 4);
+                output[y*width+x] = atlas[sy*Width+sx];
             }
         }
         return new(width, height, pixels);
@@ -54,11 +61,25 @@ public sealed record RgbaPixels(int Width, int Height, byte[] Bytes)
     public RgbaPixels Region(PixelRegion region, bool flipRows = false)
     {
         var pixels = new byte[checked(region.Width * region.Height * 4)];
-        for (var y = 0; y < region.Height; y++) for (var x = 0; x < region.Width; x++)
+        var atlas = MemoryMarshal.Cast<byte, uint>(Bytes.AsSpan());
+        var output = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
+        for (var y = 0; y < region.Height; y++)
         {
-            var ax = region.X + (region.Degrees == 90 ? region.Height-1-y : x);
-            var topY = region.Y + (region.Degrees == 90 ? region.Width-1-x : region.Height-1-y);
-            Buffer.BlockCopy(Bytes, (((flipRows ? topY : Height-1-topY))*Width+ax)*4, pixels, (y*region.Width+x)*4, 4);
+            var row = output.Slice(y * region.Width, region.Width);
+            if (region.Degrees == 90)
+            {
+                var ax = region.X + region.Height - 1 - y;
+                for (var x = 0; x < region.Width; x++)
+                {
+                    var topY = region.Y + region.Width - 1 - x;
+                    row[x] = atlas[(flipRows ? topY : Height-1-topY)*Width+ax];
+                }
+            }
+            else
+            {
+                var topY = region.Y + region.Height - 1 - y;
+                atlas.Slice((flipRows ? topY : Height-1-topY)*Width+region.X, region.Width).CopyTo(row);
+            }
         }
         return new(region.Width, region.Height, pixels);
     }
@@ -76,6 +97,8 @@ public sealed record RgbaPixels(int Width, int Height, byte[] Bytes)
             throw new InvalidDataException("Replacement dimensions differ from atlas region.");
         var w = region.Degrees == 90 ? region.Height : region.Width;
         var h = region.Degrees == 90 ? region.Width : region.Height;
+        var atlas = MemoryMarshal.Cast<byte, uint>(Bytes.AsSpan());
+        var input = MemoryMarshal.Cast<byte, uint>(replacement.Bytes.AsSpan());
         for (var py = -1; py <= h; py++) for (var px = -1; px <= w; px++)
         {
             var cx = Math.Clamp(px, 0, w-1); var cy = Math.Clamp(py, 0, h-1);
@@ -83,7 +106,7 @@ public sealed record RgbaPixels(int Width, int Height, byte[] Bytes)
             var y = region.Degrees == 90 ? region.Height-1-cx : region.Height-1-cy;
             var ax = region.X+px; var ay = Height-1-region.Y-py;
             if (ax >= 0 && ax < Width && ay >= 0 && ay < Height)
-                Buffer.BlockCopy(replacement.Bytes, (y*region.Width+x)*4, Bytes, (ay*Width+ax)*4, 4);
+                atlas[ay*Width+ax] = input[y*region.Width+x];
         }
     }
 }
