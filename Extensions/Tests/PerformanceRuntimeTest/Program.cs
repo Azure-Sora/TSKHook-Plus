@@ -36,7 +36,7 @@ const string storyPayload = """
 """;
 UiBannerCatalog published = null;
 UiJsonTranslator.TryTranslate("StoryEventList",storyPayload,banners,out _,out _,out _,publishBanners: result => published = result);
-Check(published.Events && published.Resolve("m_event_2041",banners,0) == "星之物语","exact event identity beats ambiguous hash");
+Check(published.Kind == UiBannerKind.Event && published.Resolve("m_event_2041",banners,0) == "星之物语","exact event identity beats ambiguous hash");
 Check(published.Resolve("m_event_2041",banners,ChineseScript.Traditional) == "星之物語","banner follows script settings");
 Check(published.Resolve("m_event_2042",banners,0) == null,"same art and different titles cannot select a label");
 Check(published.Resolve("m_event_2043",banners,0) == null,"unknown event does not cover artwork");
@@ -47,10 +47,32 @@ const string gachaPayload = """
                          {"banner_id":"m_event_2041","gacha_name":"限定ガチャ"}]}}
 """;
 UiJsonTranslator.TryTranslate("GachaList",gachaPayload,banners,out _,out _,out _,publishBanners: result => published = result);
-Check(!published.Events && published.Resolve("m_gacha_0001",banners,0) == "限定招募" &&
+Check(published.Kind == UiBannerKind.Gacha && published.Resolve("m_gacha_0001",banners,0) == "限定招募" &&
     published.Resolve("m_common_gacha_0002",banners,0) == "限定招募","gacha IDs keep leading zeros");
-Check(published.Resolve("m_event_2041",banners,0) == null && !UiBannerCatalog.Accepts("m_gacha_0001_clone",false),
+Check(published.Resolve("m_event_2041",banners,0) == null && UiBannerCatalog.Classify("m_gacha_0001_clone") == UiBannerKind.Unknown,
     "caption rules reject unrelated sprites and suffixes");
+const string shopPayload = """
+{"result":{"shop_list":[{"shop_id":2260,"banner_id":"btn_exchange_event_15004","shop_name":"星の物語"},
+                         {"shop_id":2261,"banner_id":"btn_common_exchange_gacha_0021","shop_name":"限定ガチャ"},
+                         {"shop_id":2262,"banner_id":"btn_exchange_shop_1014","shop_name":"限定ガチャ"},
+                         {"shop_id":2263,"banner_id":"btn_exchange_gacha_123","shop_name":"限定ガチャ"},
+                         {"shop_id":2264,"banner_id":"btn_exchange_gacha_123","shop_name":"星の物語"}]}}
+""";
+var shops = new UiTranslationIndex(new Dictionary<string,UiRuntimeTranslation>
+{
+    ["misc:ShopList:shop_id=2260:shop_name"] = new(titleHash,"星之物语兑换所"),
+    ["other"] = new(titleHash,"其他名字"),
+    ["gacha"] = new(UiJsonTranslator.Sha256("限定ガチャ"),"招募积分兑换所")
+});
+UiJsonTranslator.TryTranslate("ShopList",shopPayload,shops,out _,out _,out _,publishBanners: result => published = result);
+Check(published.Kind == UiBannerKind.Exchange &&
+    published.Resolve("btn_exchange_event_15004",shops,0) == "星之物语兑换所" &&
+    published.Resolve("btn_exchange_event_2260",shops,0) == null,"shop ID cannot substitute for banner ID");
+Check(published.Resolve("btn_common_exchange_gacha_0021",shops,0) == "招募积分兑换所" &&
+    published.Resolve("btn_exchange_shop_1014",shops,0) == null,"exchange captions ignore store purchase tabs");
+Check(published.Resolve("btn_exchange_gacha_123",shops,0) == null,"ambiguous shop artwork remains unlabelled");
+Check(new[]{null,"","btn_exchange_event_","m_event_42x","m_gacha_１","m_event_12345678901","m_gacha_-2"}
+    .All(n => UiBannerCatalog.Classify(n) == UiBannerKind.Unknown),"only short numeric sprite IDs are admitted");
 UiJsonTranslator.TryTranslate("HomeData",gachaPayload,banners,out _,out _,out _,publishBanners: _ => throw new Exception("Unrelated API replaced banner titles"));
 UiJsonTranslator.TryTranslate("GachaList","{}",banners,out _,out _,out _,publishBanners: result => published = result);
 Check(published.Resolve("m_gacha_0001",banners,0) == null,"new empty response drops preceding list");

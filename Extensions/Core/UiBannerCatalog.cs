@@ -2,21 +2,27 @@ using System.Text.Json;
 
 namespace TSKHook;
 
-/// <summary>Per-response associations for the two illustrated lists. Holds only
+public enum UiBannerKind { Unknown, Event, Gacha, Exchange }
+
+/// <summary>Per-response associations for illustrated lists. Holds only
 /// translation keys and source hashes, never a response, player data or artwork.</summary>
 public sealed class UiBannerCatalog
 {
     private readonly Dictionary<string,(string Key, string Hash)> entries = new(StringComparer.Ordinal);
-    public bool Events { get; }
-    private UiBannerCatalog(bool events) => Events = events;
+    public UiBannerKind Kind { get; }
+    private UiBannerCatalog(UiBannerKind kind) => Kind = kind;
 
     public static UiBannerCatalog Read(string api, JsonElement root)
     {
-        if (api is not ("StoryEventList" or "GachaList")) return null;
-        var events = api == "StoryEventList";
-        var catalog = new UiBannerCatalog(events);
-        var list = events ? "event_list" : "gacha_list";
-        var title = events ? "quest_name" : "gacha_name";
+        var (kind,list,title) = api switch
+        {
+            "StoryEventList" => (UiBannerKind.Event,"event_list","quest_name"),
+            "GachaList" => (UiBannerKind.Gacha,"gacha_list","gacha_name"),
+            "ShopList" => (UiBannerKind.Exchange,"shop_list","shop_name"),
+            _ => (UiBannerKind.Unknown,null,null)
+        };
+        if (kind == UiBannerKind.Unknown) return null;
+        var catalog = new UiBannerCatalog(kind);
         var path = "$.result." + list + "[]." + title;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("result", out var result) ||
             result.ValueKind != JsonValueKind.Object || !result.TryGetProperty(list, out var rows) ||
@@ -31,8 +37,10 @@ public sealed class UiBannerCatalog
             var source = name.GetString();
             if (string.IsNullOrWhiteSpace(source) || source.Length > 256) continue;
             var sprite = banner.ToString();
-            if (events) sprite = "m_event_" + sprite;
-            if (!Accepts(sprite,events) || duplicates.Contains(sprite)) continue;
+            // Store IDs do not correspond to artwork IDs. Only use the image
+            // identifier actually supplied on the same row as the title.
+            if (kind == UiBannerKind.Event) sprite = "m_event_" + sprite;
+            if (Classify(sprite) != kind || duplicates.Contains(sprite)) continue;
             var hash = UiJsonTranslator.Sha256(source);
             var key = UiTextKeyBuilder.Build(api,path,source,hash,UiJsonContext.Extend(parent,row)).Key;
             if (catalog.entries.TryGetValue(sprite,out var old) && old != (key,hash))
@@ -46,16 +54,18 @@ public sealed class UiBannerCatalog
         return catalog;
     }
 
-    public static bool Accepts(string sprite, bool events)
+    public static UiBannerKind Classify(string sprite)
     {
-        if (string.IsNullOrEmpty(sprite)) return false;
-        var prefix = events ? "m_event_" : sprite.StartsWith("m_common_gacha_",StringComparison.Ordinal)
-            ? "m_common_gacha_" : "m_gacha_";
-        if (!sprite.StartsWith(prefix,StringComparison.Ordinal) || sprite.Length <= prefix.Length ||
-            sprite.Length > prefix.Length + 10) return false;
-        for (var i = prefix.Length; i < sprite.Length; i++)
-            if (sprite[i] is < '0' or > '9') return false;
-        return true;
+        if (string.IsNullOrEmpty(sprite) || sprite.Length > 40) return UiBannerKind.Unknown;
+        var i = sprite.Length;
+        while (i > 0 && sprite[i-1] is >= '0' and <= '9') i--;
+        if (i == sprite.Length || sprite.Length - i > 10) return UiBannerKind.Unknown;
+        var prefix = sprite.AsSpan(0,i);
+        if (prefix.SequenceEqual("m_event_")) return UiBannerKind.Event;
+        if (prefix.SequenceEqual("m_gacha_") || prefix.SequenceEqual("m_common_gacha_")) return UiBannerKind.Gacha;
+        if (prefix.SequenceEqual("btn_exchange_event_") || prefix.SequenceEqual("btn_exchange_gacha_") ||
+            prefix.SequenceEqual("btn_common_exchange_gacha_")) return UiBannerKind.Exchange;
+        return UiBannerKind.Unknown;
     }
 
     public string Resolve(string sprite, UiTranslationIndex index, ChineseScript script)
