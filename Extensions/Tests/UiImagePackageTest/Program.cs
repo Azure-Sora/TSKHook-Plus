@@ -91,6 +91,7 @@ try {
  guide.Summary="更改说明"; Check(!equivalent.HasSameRules(manifest),"Caption changes must invalidate panels");
  manifest.Tutorials.Add(guide);Write();Reject(()=>UiImageManifest.Read(temporary),"Duplicate tutorial accepted"); manifest.Tutorials.RemoveAt(manifest.Tutorials.Count-1);
  guide.Title="<b>标题"; Write();Reject(()=>UiImageManifest.Read(temporary),"Markup accepted"); guide.Title="教程";
+ guide.PosterTop=700;Write();Reject(()=>UiImageManifest.Read(temporary),"Poster and callout mixture accepted");guide.PosterTop=0;
  guide.Sprite="999_ab"; Write();Reject(()=>UiImageManifest.Read(temporary),"Unknown naming scheme accepted"); guide.Sprite="999_01";
  foreach (var bad in new [] {new UiTutorialLabel(220,336,200,44,"重叠"),new(int.MaxValue,600,99,17,"越界"),
     new(350,780,80,87,"遮挡关闭"),new(300,450,150,37,"未知样式","custom"),new(310,470,170,20,"第一行\n\n第三行")})

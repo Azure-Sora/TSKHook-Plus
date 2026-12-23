@@ -7,6 +7,7 @@ public sealed class UiTutorialRule
     public string SourceRgbaSha256 { get; set; }
     public string Title { get; set; }
     public string Summary { get; set; }
+    public int PosterTop { get; set; }
     public List<UiTutorialLabel> Labels { get; set; } = new();
 
     private static readonly PixelRegion Interior = new(16,232,992,560,0);
@@ -19,7 +20,7 @@ public sealed class UiTutorialRule
 
     public bool SameAs(UiTutorialRule other) => other != null && Sprite == other.Sprite &&
         SourceRgbaSha256 == other.SourceRgbaSha256 && Title == other.Title &&
-        Summary == other.Summary && Labels.SequenceEqual(other.Labels);
+        Summary == other.Summary && PosterTop == other.PosterTop && Labels.SequenceEqual(other.Labels);
 
     internal void Validate()
     {
@@ -28,7 +29,8 @@ public sealed class UiTutorialRule
             value.Count(c => c == '\n') < lines && value.Split('\n').All(line => !string.IsNullOrWhiteSpace(line));
         if (Sprite is not { Length: 6 } || Sprite[3] != '_' ||
             !Sprite.Where((_,i) => i != 3).All(c => c is >= '0' and <= '9') ||
-            !Valid(Title,16) || !Valid(Summary,56) || Labels == null || Labels.Count > 16)
+            !Valid(Title,16) || !Valid(Summary,56) || Labels == null || Labels.Count > 16 ||
+            PosterTop != 0 && (PosterTop is < 570 or > 716 || Labels.Count != 0))
             throw new InvalidDataException("Invalid tutorial title or sprite: " + Sprite);
         for (var i = 0; i < Labels.Count; i++)
         {
