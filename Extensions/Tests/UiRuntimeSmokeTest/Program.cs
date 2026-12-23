@@ -16,6 +16,32 @@ var translations = new Dictionary<string, UiRuntimeTranslation>(StringComparer.O
 };
 var translationIndex = new UiTranslationIndex(translations);
 
+{
+    var hash = UiJsonTranslator.Sha256("メニュー");
+    var documentKey = UiTranslationIndex.HandbookPrefix + hash;
+    var rules = new Dictionary<string,UiRuntimeTranslation> { [documentKey] = new(hash,"目录",true) };
+    var help = new UiTranslationIndex(rules);
+    Assert(help.HandbookCount == 1 && help.TryGetHandbookText("メニュー",out var title) && title == "目录" &&
+        !help.TryGetHandbookText("メニュー2",out _), "handbook requires the exact text of each node",failures);
+    Assert(!help.TryGetRenderedText("メニュー",out _) && !help.TryGetUniqueBySourceHash(hash,out _) &&
+        !help.TryGet(documentKey,hash,out _,out _),"no handbook leakage into JSON or Unity text",failures);
+    var split = new UiTranslationIndex(new Dictionary<string,UiRuntimeTranslation>(rules)
+        { ["label"] = new(hash,"菜单") });
+    Assert(split.TryGetRenderedText("メニュー",out title) && title == "菜单" &&
+        split.TryGetHandbookText("メニュー",out title) && title == "目录" &&
+        split.TryGetUniqueBySourceHash(hash,out title) && title == "菜单","different scopes may intentionally disagree",failures);
+    foreach (var wrong in new UiRuntimeTranslation[] { new(hash,"目录"), new(new string('a',64),"目录",true),
+        new(hash,"目录",true,"メニュー"), new(hash,new string('文',4097),true) })
+    {
+        try
+        {
+            _=new UiTranslationIndex(new Dictionary<string,UiRuntimeTranslation> { [documentKey] = wrong });
+            Assert(false,"invalid handbook accepted",failures);
+        }
+        catch (InvalidDataException) { }
+    }
+}
+
 var json = "{\"result\":{\"skill_list\":[" +
            "{\"skill_id\":100,\"skill_data_type\":1,\"lv\":1,\"skill_detail\":\"敵全体にダメージ\",\"power\":120}," +
            "{\"skill_id\":200,\"skill_data_type\":1,\"lv\":1,\"skill_detail\":\"敵全体にダメージ\",\"power\":130}" +

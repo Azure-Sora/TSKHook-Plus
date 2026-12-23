@@ -6,6 +6,7 @@ namespace TSKHook;
 public sealed class UiTranslationIndex
 {
     public const int MaximumTemplateCount = 128;
+    public const string HandbookPrefix = "handbook:";
     public static readonly UiTranslationIndex Empty =
         new(new Dictionary<string, UiRuntimeTranslation>(StringComparer.Ordinal));
 
@@ -19,11 +20,21 @@ public sealed class UiTranslationIndex
     {
         exact = translations ?? new Dictionary<string, UiRuntimeTranslation>(StringComparer.Ordinal);
 
-        uniqueBySourceHash = BuildUnique(exact.Values, false, out var ambiguous);
-        renderedBySourceHash = BuildUnique(exact.Values, true, out ambiguousRendered);
+        var general = exact.Where(x => !x.Key.StartsWith(HandbookPrefix,StringComparison.Ordinal)).Select(x => x.Value);
+        uniqueBySourceHash = BuildUnique(general, false, out var ambiguous);
+        renderedBySourceHash = BuildUnique(general, true, out ambiguousRendered);
         int patternCount = 0;
-        foreach (var row in exact.Values)
+        foreach (var (key,row) in exact)
         {
+            if (key.StartsWith(HandbookPrefix,StringComparison.Ordinal))
+            {
+                HandbookCount++;
+                if (!row.RenderedOnly || row.SourceTemplate != null || key != HandbookPrefix + row.SourceHash ||
+                    !RuntimeAsset.IsSha256(row.SourceHash) || row.Translation is not { Length: > 0 and <= 4096 } ||
+                    row.Translation.Contains('\0') || HandbookCount > 5000)
+                    throw new InvalidDataException("Invalid handbook entry.");
+                continue;
+            }
             if (row.SourceTemplate == null) continue;
             if (!row.RenderedOnly) throw new ArgumentException("Text templates must be rendered-only.");
             if (++patternCount > MaximumTemplateCount)
@@ -66,6 +77,20 @@ public sealed class UiTranslationIndex
     }
 
     public int ExactCount => exact.Count;
+
+    public int HandbookCount { get; }
+
+    // The same words can be menu labels, control keys, or fragments of a
+    // sentence in the handbook. No fallback is shared between those scopes.
+    public bool TryGetHandbookText(string source,out string translation)
+    {
+        translation = null;
+        if (HandbookCount == 0 || string.IsNullOrWhiteSpace(source) || source.Length > 4096) return false;
+        var hash = UiJsonTranslator.Sha256(source);
+        if (!exact.TryGetValue(HandbookPrefix + hash,out var entry)) return false;
+        translation = entry.Translation;
+        return true;
+    }
 
     public int UniqueSourceHashCount => uniqueBySourceHash.Count;
 
