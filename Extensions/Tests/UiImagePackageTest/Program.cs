@@ -1,7 +1,7 @@
 using System.Text.Json;
 using TSKHook;
 
-if (args.Length is < 1 or > 2) throw new ArgumentException("Pass translations/images/ui_images and optionally a local directory of source tutorial sprites.");
+if (args.Length is < 1 or > 3) throw new ArgumentException("Pass translations/images/ui_images and optionally directories of source tutorial and banner sprites.");
 var root = Path.GetFullPath(args[0]);
 var manifest = UiImageManifest.Read(root);
 var checks = 0;
@@ -31,7 +31,7 @@ void CheckTab(string name)
         "Missing or mis-sized list tab: " + name);
 }
 foreach (var name in permanent) CheckTab(name);
-if (manifest.Version is "2026.12.23.5" or "2026.12.23.6")
+if (manifest.Version is "2026.12.23.5" or "2026.12.23.6" or "2026.12.23.7")
 {
     foreach (var name in new[] { "btn_exchange_shop_2007", "btn_exchange_shop_2010", "btn_exchange_shop_2011",
         "btn_exchange_gacha_0018", "btn_exchange_gacha_0019", "btn_exchange_gacha_0020",
@@ -45,18 +45,29 @@ if (manifest.Version is "2026.12.23.5" or "2026.12.23.6")
         "Sister art and title must be paired on 2009");
     Check(campaign != null && byName.ContainsKey("icon_recommendation"), "Missing campaign or recommendation badge");
 }
-if (manifest.Version == "2026.12.23.6")
+if (manifest.Version is "2026.12.23.6" or "2026.12.23.7")
 {
     Check(manifest.Tutorials.Count >= 129, "Cached tutorial pages are missing");
     Check(manifest.Tutorials.Any(x=>x.Sprite=="026_02" && x.Summary.Contains("DMM")), "Special mission purchase condition missing");
 }
-if (args.Length == 2)
+if (manifest.Version == "2026.12.23.7")
+    Check(manifest.BannerCaptions.Count >= 18, "Missing home/quest banner captions");
+if (args.Length >= 2)
 {
     foreach (var rule in manifest.Tutorials)
     {
         var path = Path.Combine(args[1],rule.Sprite+".png");
         var source = PngPixels.Decode(File.ReadAllBytes(path),1024,1024);
         Check(rule.Matches(source),"Local tutorial does not match: "+rule.Sprite);
+    }
+}
+if (args.Length >= 3)
+{
+    foreach (var rule in manifest.BannerCaptions)
+    {
+        var path=Path.Combine(args[2],rule.Sprite+".png");
+        var image=PngPixels.Decode(File.ReadAllBytes(path),300,110);
+        Check(rule.Matches(image) && rule.Matches(image.Copy(true)), "Home banner digest mismatch: "+rule.Sprite);
     }
 }
 Check(byName.Keys.Where(n => n.StartsWith("m_gacha_") || n.StartsWith("m_common_gacha_")).All(permanent.Contains),
@@ -74,6 +85,17 @@ try {
  Write(); Check(UiImageManifest.Read(temporary).HasSameRules(manifest),"Package roundtrip failed");
  var equivalent=UiImageManifest.Read(temporary);equivalent.Version="another-version";
  Check(manifest.HasSameRules(equivalent),"Version-only changes should retain live covers");
+ var home=new UiBannerArtRule("m_other_99990001",new string('c',64),"活动");
+ manifest.BannerCaptions.Add(home); Write();
+ Check(!manifest.HasSameRules(equivalent) && UiImageManifest.Read(temporary).HasSameRules(manifest),"Banner caption change ignored");
+ foreach (var invalid in new[] {home, home with {Sprite="btn_home"}, home with {Sprite="m_gacha_1000",Title="<b>文本"},
+     home with {Sprite="m_event_1001",Title="a\nb"}, home with {Sprite="m_other_1002",SourceRgbaSha256="1234"}})
+ {
+     manifest.BannerCaptions.Add(invalid); Write();
+     Reject(()=>UiImageManifest.Read(temporary),"Unsafe or repeated banner accepted");
+     manifest.BannerCaptions.RemoveAt(manifest.BannerCaptions.Count-1);
+ }
+ manifest.BannerCaptions.Remove(home); Write();
  equivalent.Sprites[0].Sha256=new string('0',64);
  Check(!manifest.HasSameRules(equivalent),"Changed image checksum must invalidate covers");
  equivalent=UiImageManifest.Read(temporary);equivalent.Spine[0].Regions[0].OffsetX++;

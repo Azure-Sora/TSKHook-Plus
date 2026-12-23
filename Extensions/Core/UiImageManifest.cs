@@ -10,7 +10,9 @@ public sealed class UiImageManifest
     public List<UiSpriteRule> Sprites { get; set; } = new();
     public List<UiSpineRule> Spine { get; set; } = new();
     public List<UiTutorialRule> Tutorials { get; set; } = new();
+    public List<UiBannerArtRule> BannerCaptions { get; set; } = new();
     public bool HasSameRules(UiImageManifest other) => other != null &&
+        BannerCaptions.SequenceEqual(other.BannerCaptions) &&
         Sprites.SequenceEqual(other.Sprites) && Spine.Count == other.Spine.Count &&
         Spine.Zip(other.Spine).All(pair => pair.First.SameAs(pair.Second)) &&
         Tutorials.Count == other.Tutorials.Count && Tutorials.Zip(other.Tutorials).All(pair => pair.First.SameAs(pair.Second));
@@ -20,6 +22,7 @@ public sealed class UiImageManifest
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidDataException("Missing image manifest.");
         if (manifest.SchemaVersion != 1 || string.IsNullOrWhiteSpace(manifest.Version) ||
             manifest.Sprites == null || manifest.Spine == null || manifest.Tutorials == null ||
+            manifest.BannerCaptions == null || manifest.BannerCaptions.Count > 512 ||
             manifest.Sprites.Count + manifest.Spine.Count > 512 || manifest.Tutorials.Count > 256)
             throw new InvalidDataException("Unsupported image manifest.");
         var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -53,6 +56,13 @@ public sealed class UiImageManifest
             if (rule == null || keys.Contains("sprite:" + rule.Sprite) ||
                 !pageKeys.Add((rule.Sprite,rule.SourceRgbaSha256)))
                 throw new InvalidDataException("Duplicate or empty tutorial rule.");
+            ValidateHash(rule.SourceRgbaSha256);
+            rule.Validate();
+        }
+        foreach (var rule in manifest.BannerCaptions)
+        {
+            if (rule == null || !keys.Add("caption:" + rule.Sprite))
+                throw new InvalidDataException("Duplicate or empty banner caption.");
             ValidateHash(rule.SourceRgbaSha256);
             rule.Validate();
         }
