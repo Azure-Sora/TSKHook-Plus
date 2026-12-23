@@ -90,11 +90,11 @@ internal static class UiMenuPreload
 
     // The second-level pages create their rows after the fade has ended.
     // Only reserve these when their parent tab actually becomes selected.
-    internal static void TabShown(string name)
+    internal static void MenuShown(string name)
     {
         void Add(Target target)
         {
-            if (QueuedNames.Count < 32 && HasRule(target) && QueuedNames.Add(target.Rule))
+            if (QueuedNames.Count < 37 && HasRule(target) && QueuedNames.Add(target.Rule))
                 Secondary.Enqueue(target);
         }
         switch (name)
@@ -117,6 +117,14 @@ internal static class UiMenuPreload
             case "btn_enhance_on":
                 foreach (var key in new[] { "filter_off","filter_on" })
                     Add(new(Kind.Sprite,"Assets/Sprites/Common/" + key + ".png",key));
+                break;
+            case "btn_quest_plate_upper limit":
+                // The five attribute filters only exist inside joint practice.
+                foreach (var suffix in new[] { "flame","water","thunder","light","darkness" })
+                {
+                    var key = "btn_quest_plate_upper limit_" + suffix;
+                    Add(new(Kind.Sprite,"Assets/Sprites/Quest/" + key + ".png",key));
+                }
                 break;
             case "btn_shop_on":
                 Add(new(Kind.ShopRows,"Assets/Prefabs/View/Shop/ShopListView.prefab","icon_recommendation"));

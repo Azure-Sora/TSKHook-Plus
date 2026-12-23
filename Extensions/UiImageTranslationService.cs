@@ -459,7 +459,8 @@ internal static class UiImageTranslationService
         {
             if (rule.Sprite == "icon_gacha" && rule.Width == 76 && rule.Height == 72)
                 UiMenuPreload.RecruitShown(image);
-            else if (IsFooter(rule.Sprite)) UiMenuPreload.TabShown(rule.Sprite);
+            else if (IsFooter(rule.Sprite) || rule.Sprite == "btn_quest_plate_upper limit")
+                UiMenuPreload.MenuShown(rule.Sprite);
         }
         Bound.Enqueue(key,image);
         return true;

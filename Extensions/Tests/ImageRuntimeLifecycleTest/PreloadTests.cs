@@ -175,7 +175,7 @@ internal static class PreloadTests
         var sub=new UiImageManifest {Version="sub",Spine=new() {new() {
             Asset=book,Texture="atlas",Regions=manifest.Spine.Single().Regions
         }}};
-        foreach (var key in new[]{"btn_quest_plate_skip_A","filter_on","icon_recommendation","btn_exchange_shop_2009",
+        foreach (var key in new[]{"btn_quest_plate_skip_A","btn_quest_plate_upper limit_flame","filter_on","icon_recommendation","btn_exchange_shop_2009",
                                   "btn_exchange_shop_../1","btn_exchange_shop_99999","btn_exchange_gacha_0007"})
             sub.Sprites.Add(new() {Sprite=key,SourceRgbaSha256=hash,File="title.png",Width=2,Height=2});
         UiImageTranslationService.Install(package with {Manifest=sub});
@@ -183,12 +183,12 @@ internal static class PreloadTests
         UiImageTranslationService.Update();
         Drive(45);
         Check(Addressables.Checks.Count==0,"no secondary pages on boot");
-        UiMenuPreload.TabShown("btn_quest"); UiMenuPreload.TabShown("btn_shop"); Drive();
+        UiMenuPreload.MenuShown("btn_quest"); UiMenuPreload.MenuShown("btn_shop"); Drive();
         Check(Addressables.Checks.Count==0,"inactive tabs never reserve content");
         for (var i=0;i<2;i++)
         {
-            UiMenuPreload.TabShown("btn_quest_on"); UiMenuPreload.TabShown("btn_shop_on");
-            UiMenuPreload.TabShown("btn_enhance_on"); Drive();
+            UiMenuPreload.MenuShown("btn_quest_on"); UiMenuPreload.MenuShown("btn_shop_on");
+            UiMenuPreload.MenuShown("btn_enhance_on"); Drive();
         }
         Check(Addressables.Checks.Count==5 && Addressables.Checks.Distinct().Count()==5 &&
             Addressables.Checks.Contains("Assets/Sprites/Quest/btn_quest_plate_skip_A.png") &&
@@ -197,10 +197,13 @@ internal static class PreloadTests
             Addressables.Checks.Contains("Assets/AssetBundles/Sprites/Banner/S/btn_exchange_shop_2009.png") &&
             Addressables.Checks.Contains("Assets/AssetBundles/Sprites/Banner/S/btn_exchange_gacha_0007.png"),
             "only recognized tab addresses, no duplicates or unsolicited loads");
+        UiMenuPreload.MenuShown("btn_quest_plate_upper limit"); Drive();
+        Check(Addressables.Checks.Count==6 && Addressables.Checks.Last()=="Assets/Sprites/Quest/btn_quest_plate_upper limit_flame.png",
+            "wait for the material menu before preparing its individual elements");
         var chapterData=new SkeletonDataAsset {name=book,atlasAssets=new object[] {atlas}};
         var chapter=new AsyncOperationHandle<SkeletonDataAsset> {Result=chapterData};
         Addressables.Check=_=>new(); Addressables.Open=_=>chapter;
-        UiMenuPreload.TabShown("btn_story_on"); UiMenuPreload.TabShown("btn_story_on");
+        UiMenuPreload.MenuShown("btn_story_on"); UiMenuPreload.MenuShown("btn_story_on");
         for (var i=0;i<60;i++) { Step(); await Task.Delay(1); }
         var chapterCard=new SkeletonGraphic {SkeletonDataAsset=chapterData,baseTexture=texture};
         UiImageTranslationService.Notify(chapterCard); UiImageTranslationService.BeforeRender();
@@ -216,7 +219,7 @@ internal static class PreloadTests
         var templateLease=new AsyncOperationHandle<GameObject> {Result=shopView};
         Addressables.Check=path=>new() {Result=path.EndsWith("/ShopListView.prefab") ? 0 : 1024};
         Addressables.Open=_=>templateLease;
-        UiMenuPreload.TabShown("btn_shop_on");
+        UiMenuPreload.MenuShown("btn_shop_on");
         created=Sprite.Created;
         for (var i=0;i<160 && Sprite.Created==created;i++) { Step(); await Task.Delay(1); }
         var recommendation=new Image {sprite=medal};
