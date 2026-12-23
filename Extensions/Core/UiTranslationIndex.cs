@@ -5,6 +5,7 @@ namespace TSKHook;
 
 public sealed class UiTranslationIndex
 {
+    public const int MaximumTemplateCount = 128;
     public static readonly UiTranslationIndex Empty =
         new(new Dictionary<string, UiRuntimeTranslation>(StringComparer.Ordinal));
 
@@ -12,7 +13,7 @@ public sealed class UiTranslationIndex
     private readonly IReadOnlyDictionary<string, UiRuntimeTranslation> uniqueBySourceHash;
     private readonly IReadOnlyDictionary<string, UiRuntimeTranslation> renderedBySourceHash;
     private readonly HashSet<string> ambiguousRendered;
-    private readonly UiTextFormatPattern[] renderedPatterns;
+    private readonly Dictionary<char, List<UiTextFormatPattern>> renderedPatterns = new();
 
     public UiTranslationIndex(IReadOnlyDictionary<string, UiRuntimeTranslation> translations)
     {
@@ -20,15 +21,18 @@ public sealed class UiTranslationIndex
 
         uniqueBySourceHash = BuildUnique(exact.Values, false, out var ambiguous);
         renderedBySourceHash = BuildUnique(exact.Values, true, out ambiguousRendered);
-        var patterns = new List<UiTextFormatPattern>();
+        int patternCount = 0;
         foreach (var row in exact.Values)
         {
             if (row.SourceTemplate == null) continue;
             if (!row.RenderedOnly) throw new ArgumentException("Text templates must be rendered-only.");
-            patterns.Add(new UiTextFormatPattern(row.SourceTemplate, row.Translation));
-            if (patterns.Count > 64) throw new ArgumentException("At most 64 rendered templates are supported.");
+            if (++patternCount > MaximumTemplateCount)
+                throw new ArgumentException($"At most {MaximumTemplateCount} rendered templates are supported.");
+            var pattern = new UiTextFormatPattern(row.SourceTemplate, row.Translation);
+            if (!renderedPatterns.TryGetValue(pattern.First, out var group))
+                renderedPatterns.Add(pattern.First, group = new());
+            group.Add(pattern);
         }
-        renderedPatterns = patterns.ToArray();
         AmbiguousSourceHashCount = ambiguous.Count;
     }
 
@@ -73,27 +77,34 @@ public sealed class UiTranslationIndex
         if (string.IsNullOrWhiteSpace(source)) return false;
         var label = source.Trim();
         if (TranslationProtection.IsProtectedSource(label)) return false;
+        if (TryGetLabel(source, out translation, out var blocked)) return true;
+        // TMP sometimes pads a title or countdown. Keep authored spaces and line
+        // breaks intact. Never retry ambiguous text against a less specific key.
+        if (blocked || label.Length == source.Length || !TryGetLabel(label, out translation, out _))
+            return false;
+        var start = source.Length - source.TrimStart().Length;
+        translation = source[..start] + translation + source[(start + label.Length)..];
+        return true;
+    }
+
+    private bool TryGetLabel(string source, out string translation, out bool blocked)
+    {
+        translation = null;
         var hash = UiJsonTranslator.Sha256(source);
-        if (ambiguousRendered.Contains(hash)) return false;
+        blocked = ambiguousRendered.Contains(hash);
+        if (blocked) return false;
         if (renderedBySourceHash.TryGetValue(hash, out var exactRow))
         {
             translation = exactRow.Translation;
             return !string.IsNullOrWhiteSpace(translation);
         }
-        foreach (var pattern in renderedPatterns)
+        if (!renderedPatterns.TryGetValue(UiTextFormatPattern.Bucket(source[0]), out var candidates))
+            return false;
+        foreach (var pattern in candidates)
         {
             if (!pattern.TryTranslate(source, out var candidate)) continue;
-            if (translation != null && translation != candidate) { translation = null; return false; }
+            if (translation != null && translation != candidate) { blocked = true; translation = null; return false; }
             translation = candidate;
-        }
-        // Some TMP buttons pad the same label with a trailing line break in the
-        // sort dialog. Only fall back to a unique complete label, never substrings.
-        if (translation == null && label.Length != source.Length &&
-            renderedBySourceHash.TryGetValue(UiJsonTranslator.Sha256(label), out var row) &&
-            !string.IsNullOrWhiteSpace(row.Translation))
-        {
-            var start = source.Length - source.TrimStart().Length;
-            translation = source[..start] + row.Translation + source[(start + label.Length)..];
         }
         return translation != null;
     }

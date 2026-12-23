@@ -50,6 +50,21 @@ internal static class StaticUiRuntimeTests
             ["b"] = new("b", "尚有{0}次", true, "残り{0}回")
         });
         Check(!UiRenderedTextTranslator.TryTranslate("残り12回", ambiguous, out _), "conflicting template output fails closed");
+        Check(UiRenderedTextTranslator.TryTranslate("　２０２６/１２/２３～２０２７/０１/３１まで\r\n", index, out output) &&
+            output == "　２０２６/１２/２３至２０２７/０１/３１\r\n", "digit-leading templates also preserve TMP padding");
+        var crowded = Enumerable.Range(0, UiTranslationIndex.MaximumTemplateCount).ToDictionary(
+            i => i.ToString(), i => new UiRuntimeTranslation(i.ToString(), "第{0}页 " + i, true, "{0}ページ " + i));
+        Check(new UiTranslationIndex(crowded).TryGetRenderedText("７ページ 127", out output) && output == "第７页 127",
+            "the last template in a full index can match a full-width digit");
+        crowded.Add("overflow", new("extra", "第{0}页", true, "{0}ページ"));
+        Reject(() => new UiTranslationIndex(crowded), "unbounded templates are rejected");
+        var collision = new UiTranslationIndex(new Dictionary<string, UiRuntimeTranslation>
+        {
+            ["general"] = new("a", "{0}日后{1}次", true, "{0}日後{1}回"),
+            ["one"] = new("b", "明天{0}次", true, "1日後{0}回")
+        });
+        Check(!collision.TryGetRenderedText("1日後2回", out _), "a leading literal digit and placeholder must collide");
+        Check(collision.TryGetRenderedText("2日後3回", out output) && output == "2日后3次", "other days remain unambiguous");
         var file = Path.GetTempFileName();
         try
         {

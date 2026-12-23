@@ -12,6 +12,13 @@ public sealed class UiTextFormatPattern
     private static readonly Regex Tokens = new(@"\{([0-3])\}", RegexOptions.CultureInvariant);
     private readonly Regex pattern;
     private readonly string translation;
+    private readonly string prefix;
+    private readonly string suffix;
+
+    // A template begins with either a literal or a numeric placeholder. Full-width
+    // digits belong in the same bucket, including patterns with a literal digit.
+    internal static char Bucket(char first) => first is >= '0' and <= '9' or >= '０' and <= '９' ? '0' : first;
+    internal char First => prefix.Length == 0 ? '0' : Bucket(prefix[0]);
 
     public UiTextFormatPattern(string source, string translation)
     {
@@ -38,6 +45,8 @@ public sealed class UiTextFormatPattern
             offset = token.Index + token.Length;
         }
         builder.Append(Regex.Escape(source.Substring(offset))).Append("\\z");
+        prefix = source[..source.IndexOf('{')];
+        suffix = source[offset..];
         pattern = new Regex(builder.ToString(), RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(20));
         this.translation = translation;
     }
@@ -45,7 +54,9 @@ public sealed class UiTextFormatPattern
     public bool TryTranslate(string source, out string result)
     {
         result = null;
-        if (source == null || source.Length > 4096) return false;
+        if (source == null || source.Length > 4096 ||
+            !source.StartsWith(prefix, StringComparison.Ordinal) || !source.EndsWith(suffix, StringComparison.Ordinal))
+            return false;
         try
         {
             var match = pattern.Match(source);
